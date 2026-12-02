@@ -1,13 +1,14 @@
 box::use(
-  shiny[moduleServer, NS, tagList, sliderInput, tags, div, numericInput, bootstrapPage, reactiveVal, observeEvent, reactive, updateSliderInput, checkboxInput],
+  shiny[moduleServer, NS, tagList, sliderInput, tags, div, numericInput, reactiveVal, observeEvent, reactive, updateSliderInput, checkboxInput],
   bslib[card, card_header, card_body],
 )
 
 #' @export
 honeybee_param_ui <- function(id, i18n) {
   ns <- NS(id)
-  # tagList(
-  bootstrapPage(
+  # Not bootstrapPage(): a nested page resets the Bootstrap theme to BS3 for
+  # every module rendered after it, which breaks their navset tabs.
+  tagList(
     card(
       class = "me-md-3 card-shadow overflow-hidden",
       title = "params_simulation",
@@ -81,7 +82,6 @@ honeybee_param_ui <- function(id, i18n) {
       )
     )
   )
-  # )
 }
 
 #' @export
