@@ -8,16 +8,37 @@ box::use(
 #' @export
 disease_guide_ui <- function(id, i18n) {
   ns <- NS(id)
+  body_id <- ns("guide_body")
   guide <- card(
     id = ns("guide"),
     class = "mb-3 card-shadow",
     card_header(
+      tags$style(
+        ".disease-guide-chevron { transition: transform 0.2s; }
+        .disease-guide-toggle.collapsed .disease-guide-chevron { transform: rotate(180deg); }"
+      ),
       tags$h2(
-        i18n$translate("Instructions"),
-        class = "card_title"
+        class = "card_title flex-grow-1",
+        # Bootstrap collapse: the card starts open, clicking the header hides the steps
+        tags$button(
+          type = "button",
+          class = paste(
+            "btn p-0 border-0 w-100 d-flex align-items-center justify-content-between",
+            "disease-guide-toggle"
+          ),
+          style = "font-size: inherit; color: inherit;",
+          `data-bs-toggle` = "collapse",
+          `data-bs-target` = paste0("#", body_id),
+          `aria-expanded` = "true",
+          `aria-controls` = body_id,
+          tags$span(i18n$translate("Instructions")),
+          tags$span(class = "disease-guide-chevron", icon("chevron-up"))
+        )
       )
     ),
     card_body(
+      id = body_id,
+      class = "collapse show",
       tags$ol(
         class = "disease-guide list-unstyled mb-0",
         guide_step(
