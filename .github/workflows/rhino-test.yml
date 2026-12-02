@@ -35,13 +35,12 @@ jobs:
 
       - name: Run Cypress end-to-end tests
         if: always()
-        uses: cypress-io/github-action@v6
+        # v7.4.4+ needed: v6's wait-on fails instantly on Node >=24.20
+        # (cypress-io/github-action#1873).
+        uses: cypress-io/github-action@v7
         with:
           working-directory: .rhino # Created by earlier commands which use Node.js
           start: npm run run-app
           project: ../tests
-          # 127.0.0.1, not localhost: Shiny listens on IPv4 only. Under Node 24 a refused
-          # localhost (::1 + 127.0.0.1) connection fails as ERR_SOCKET_CLOSED_BEFORE_CONNECTION,
-          # which this action does not retry, so the wait ends before the app has started.
-          wait-on: 'http://127.0.0.1:3333/'
+          wait-on: 'http://localhost:3333/'
           wait-on-timeout: 60
