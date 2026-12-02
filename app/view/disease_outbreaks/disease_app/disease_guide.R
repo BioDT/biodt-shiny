@@ -1,13 +1,14 @@
 box::use(
   shiny[NS, tags, icon],
   bslib[card, card_header, card_body],
+  htmltools[htmlDependency, attachDependencies],
 )
 
 #' Step-by-step usage guide for the Disease Outbreaks app
 #' @export
 disease_guide_ui <- function(id, i18n) {
   ns <- NS(id)
-  card(
+  guide <- card(
     id = ns("guide"),
     class = "mb-3 card-shadow",
     card_header(
@@ -18,29 +19,35 @@ disease_guide_ui <- function(id, i18n) {
     ),
     card_body(
       tags$ol(
-        class = "disease-guide mb-0",
+        class = "disease-guide list-unstyled mb-0",
         guide_step(
-          "file-arrow-up",
+          1,
+          fa_icon("file-arrow-up"),
           i18n$translate("Use the preloaded example map, or upload your own GeoTIFF file with the Browse... button.") # nolint: line_length_linter.
         ),
         guide_step(
-          "vector-square",
+          2,
+          draw_tool_icon("rectangle", "Draw a rectangle"),
           i18n$translate("Select the simulation area: click the rectangle tool on the map and drag a rectangle.") # nolint: line_length_linter.
         ),
         guide_step(
-          "location-dot",
+          3,
+          draw_tool_icon("marker", "Draw a marker"),
           i18n$translate("Mark the release point: click the marker tool and click the place where the infection starts.") # nolint: line_length_linter.
         ),
         guide_step(
-          "draw-polygon",
+          4,
+          draw_tool_icon("polygon", "Draw a polygon"),
           i18n$translate("Fence the area: click the polygon tool, click each corner of the fence and finish by clicking the first corner again.") # nolint: line_length_linter.
         ),
         guide_step(
-          "play",
+          5,
+          fa_icon("play"),
           i18n$translate("Click Run model. The button becomes active once the area, release point and fence are set.") # nolint: line_length_linter.
         ),
         guide_step(
-          "sliders",
+          6,
+          fa_icon("sliders"),
           i18n$translate("When the model has finished, move the time step slider to see susceptible, infected and resistant wild boar on the map and the secondary infections chart below it.") # nolint: line_length_linter.
         )
       ),
@@ -51,18 +58,51 @@ disease_guide_ui <- function(id, i18n) {
       )
     )
   )
+  attachDependencies(guide, draw_icons_dependency(), append = TRUE)
 }
 
-guide_step <- function(icon_name, text) {
+guide_step <- function(number, marker, text) {
   tags$li(
-    class = "mb-2",
-    tags$div(
-      class = "d-flex align-items-baseline",
-      tags$span(
-        class = "text-primary me-2 flex-shrink-0",
-        icon(icon_name, class = "fa-fw")
-      ),
-      tags$span(text)
+    class = "mb-2 d-flex align-items-center",
+    tags$span(class = "flex-shrink-0 text-end me-2", style = "width: 1.5em;", paste0(number, ".")),
+    tags$span(
+      class = "d-inline-flex justify-content-center flex-shrink-0 me-2",
+      style = "width: 30px;",
+      marker
+    ),
+    tags$span(text)
+  )
+}
+
+fa_icon <- function(name) {
+  tags$span(class = "text-primary", icon(name, class = "fa-fw"))
+}
+
+# A copy of a leaflet.draw toolbar button (same sprite and classes as on the
+# map), shown as a static picture so users recognise the tool to click.
+draw_tool_icon <- function(tool, label) {
+  tags$span(
+    class = "leaflet-draw-toolbar leaflet-bar d-inline-block m-0",
+    role = "img",
+    `aria-label` = label,
+    title = label,
+    tags$a(
+      class = paste0("leaflet-draw-draw-", tool),
+      style = "pointer-events: none;",
+      `aria-hidden` = "true"
     )
+  )
+}
+
+# The toolbar stylesheet from leaflet.extras, so the icons render even before
+# the map has added its draw toolbar. Uses its own name: reusing "lfx-draw"
+# would make Shiny skip the toolbar's JavaScript later.
+draw_icons_dependency <- function() {
+  htmlDependency(
+    name = "disease-guide-draw-icons",
+    version = "1.0.4",
+    src = "htmlwidgets/build/lfx-draw",
+    package = "leaflet.extras",
+    stylesheet = "lfx-draw-prod.css"
   )
 }
