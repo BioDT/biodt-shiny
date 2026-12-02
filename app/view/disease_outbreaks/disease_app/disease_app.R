@@ -20,12 +20,14 @@ box::use(
   app / logic / disease_outbreaks / disease_example_map[example_map_path],
   app / logic / disease_outbreaks / disease_histogram[disease_histogram],
   app / logic / disease_outbreaks / k8s[create_and_wait_k8s_job],
+  app / view / disease_outbreaks / disease_app / disease_guide[disease_guide_ui],
 )
 
 #' @export
 disease_app_ui <- function(id, i18n) {
   ns <- shiny$NS(id)
   shiny$tagList(
+    disease_guide_ui(ns("guide"), i18n),
     shiny$sidebarLayout(
       shiny$sidebarPanel(
         shiny$fileInput(
