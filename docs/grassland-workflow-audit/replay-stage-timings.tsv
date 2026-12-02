@@ -1,0 +1,9 @@
+"stage"	"seconds"
+"Preparing grassland runtime..."	0.331679105758667
+"Preparing grassland input data..."	0.111801624298096
+"Staging model scenarios..."	0.0926446914672852
+"Creating simulation project..."	0.11231803894043
+"Configuring simulation files..."	0.191243171691895
+"Preparing model executable call..."	0.0709137916564941
+"Running grassland simulation..."	95.4437141418457
+"Collecting simulation outputs..."	0.241943359375

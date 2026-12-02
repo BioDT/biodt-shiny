@@ -11,3 +11,8 @@ shared
 containers
 .github
 tests
+.Renviron
+.env
+.env.*
+.venv*
+app/data

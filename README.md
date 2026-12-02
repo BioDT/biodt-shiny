@@ -28,7 +28,8 @@ cd biodt-shiny
    
    ```yaml
    volumes:
-     - "/your/custom/path:/app/data"  # Change /your/custom/path to your data location
+     - "/your/custom/path:/app/data:ro"  # Read-only persistent data
+     - "${PWD}/shared:/app/work/shared"  # Writable session outputs
    ```
 
 3. Start the application:
@@ -46,6 +47,26 @@ docker compose down
 ```
 
 **Note:** The Honeybee and Disease Outbreaks pDTs require Docker socket access (`/var/run/docker.sock`) which is already configured in the `docker-compose.yml` file.
+
+### Grassland prepared inputs
+
+`data_path` (`DATA_PATH` in the container) is the root of the persistent read-only
+LifeWatch S3 filesystem mount. Prepared grassland files belong under
+`<data_path>/grassland/scenarios/lat<latitude>_lon<longitude>/`, with coordinates
+formatted to six decimal places. The runtime reads this mounted path; it does
+not use an `s3://` URI or write back to LifeWatch storage.
+
+The native pipeline reuses complete weather, soil, and management inputs for the
+exact location and requested years. Missing bundles use the existing live-data
+path; malformed matching bundles produce an error. Management currently uses
+`GER_Schwieder`, matching the model configuration. Prepared datasets are not put
+in the Docker image. See the [storage layout and validation rules](docs/grassland-workflow-analysis.md#sizes-and-read-only-catalog-design).
+
+`base_path` (`BASE_PATH`) remains a separate writable location for session
+outputs. Local Compose mounts `app/data` read-only and `shared` writable. For
+example, a deployment can use `DATA_PATH=/lifewatch` and `BASE_PATH=/tmp/biodt-runs`.
+All preparation and filesystem tests can be performed locally before publishing
+the prepared files through the LifeWatch S3 connection.
 
 ## Getting Started (development set up)
 
