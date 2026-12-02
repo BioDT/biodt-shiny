@@ -120,6 +120,26 @@ command_output_tail <- function(log_file, n = 12) {
   paste(tail(lines, n), collapse = "\n")
 }
 
+#' Shell filter that keeps step logs readable
+#'
+#' GRASSMIND3 reports some numeric checks (e.g. "Error (mortality): relocated nitrogen ...")
+#' on every affected day and plant, which can add tens of thousands of identical lines per run.
+#' Each distinct line is written at most `max_repeats` times, runs of blank lines are squeezed,
+#' and a summary of suppressed repeats is appended when the step ends. Lines are flushed as they
+#' arrive so the log stays live.
+#' @export
+log_dedupe_filter <- function(max_repeats = 3L) {
+  program <- paste0(
+    "$0 == \"\" { if (!blank) print; blank = 1; fflush(); next } ",
+    "{ n = ++seen[$0]; ",
+    "if (n <= ", max_repeats, ") { print; blank = 0; fflush() } ",
+    "else if (n == ", max_repeats + 1L, ") order[++k] = $0 } ",
+    "END { for (i = 1; i <= k; i++) ",
+    "printf \"[repeated %d more times] %s\\n\", seen[order[i]] - ", max_repeats, ", order[i] }"
+  )
+  paste("awk", shQuote(program))
+}
+
 #' @export
 run_native_step <- function(
     title,
@@ -146,7 +166,9 @@ run_native_step <- function(
     file = log_file,
     append = TRUE
   )
-  command <- paste(command, ">>", shQuote(log_file), "2>&1")
+  command <- paste0(
+    "set -o pipefail; { ", command, "\n} 2>&1 | ", log_dedupe_filter(), " >> ", shQuote(log_file)
+  )
   status <- system2("env", c(shQuote(native_env), "bash", "-c", shQuote(command)))
 
   if (!identical(status, 0L)) {
@@ -228,7 +250,10 @@ run_native_grassland_pipeline <- function(
     ")"
   )
 
-  prepared <- find_prepared_inputs(data_path, lat, lon, start_year, end_year)
+  prepared <- find_prepared_inputs(
+    data_path, lat, lon, start_year, end_year,
+    staging_dir = file.path(native_context$work_root, "prepared-inputs")
+  )
   input_title <- "Preparing grassland input data..."
   input_command <- paste("python -c", shQuote(python_input_code))
   input_detail <- "Downloading and preparing land cover, weather, soil, and management data."
