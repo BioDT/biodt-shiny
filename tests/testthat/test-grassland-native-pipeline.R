@@ -3,6 +3,7 @@ box::use(
     expect_equal,
     expect_false,
     expect_length,
+    expect_error,
     expect_match,
     expect_true,
     test_that
@@ -10,7 +11,10 @@ box::use(
 )
 
 box::use(
-  .. / .. / app / logic / grassland / native_pipeline[run_native_grassland_pipeline],
+  .. / .. / app / logic / grassland / native_pipeline[
+    run_native_grassland_pipeline,
+    run_native_step,
+  ],
 )
 
 test_that("native grassland pipeline builds the expected step sequence", {
@@ -102,4 +106,41 @@ test_that("native grassland pipeline builds the expected step sequence", {
   expect_match(captured$steps[[7]]$command, "runReplicatedSimulations.py")
   expect_equal(captured$steps[[8]]$workdir, context$project_dir)
   expect_false(dir.exists(work_root))
+})
+
+test_that("step logs keep at most three copies of a repeated line and summarise the rest", {
+  log_file <- tempfile("grassland-log.")
+  on.exit(unlink(log_file), add = TRUE)
+  quiet_waiter <- list(update = function(...) invisible(NULL))
+  identity_i18n <- list(translate = function(value) value)
+  noisy <- paste(
+    "for i in $(seq 1 500); do echo 'Error (mortality): repeated check' >&2; echo; done;",
+    "echo done"
+  )
+
+  run_native_step(
+    "Noisy model", "detail", noisy, character(), log_file, quiet_waiter, identity_i18n
+  )
+
+  lines <- readLines(log_file)
+  expect_equal(sum(lines == "Error (mortality): repeated check"), 3L)
+  expect_true("[repeated 497 more times] Error (mortality): repeated check" %in% lines)
+  expect_true("done" %in% lines)
+  expect_true(length(lines) < 20L)
+})
+
+test_that("a failing step still fails when its output is filtered", {
+  log_file <- tempfile("grassland-log.")
+  on.exit(unlink(log_file), add = TRUE)
+  quiet_waiter <- list(update = function(...) invisible(NULL))
+  identity_i18n <- list(translate = function(value) value)
+
+  expect_error(
+    run_native_step(
+      "Broken step", "detail", "echo boom; exit 3", character(), log_file, quiet_waiter,
+      identity_i18n
+    ),
+    "Broken step failed"
+  )
+  expect_true("boom" %in% readLines(log_file))
 })
