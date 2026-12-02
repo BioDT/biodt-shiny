@@ -101,6 +101,7 @@ test_that("native grassland pipeline builds the expected step sequence", {
   expect_true("DEIMS=fake-deims" %in% captured$steps[[1]]$native_env)
   expect_true("CDSAPI_KEY=fake-cds-key" %in% captured$steps[[1]]$native_env)
   expect_match(captured$steps[[2]]$command, "prep_grassland_model_input_data")
+  expect_match(captured$steps[[2]]$command, "install_weather_source()", fixed = TRUE)
   expect_match(captured$steps[[5]]$command, "modifyConfig.py")
   expect_match(captured$steps[[6]]$command, "runSimulation.sh")
   expect_match(captured$steps[[7]]$command, "runReplicatedSimulations.py")
