@@ -35,7 +35,9 @@ jobs:
 
       - name: Run Cypress end-to-end tests
         if: always()
-        uses: cypress-io/github-action@v6
+        # v7.4.4+ needed: v6's wait-on fails instantly on Node >=24.20
+        # (cypress-io/github-action#1873).
+        uses: cypress-io/github-action@v7
         with:
           working-directory: .rhino # Created by earlier commands which use Node.js
           start: npm run run-app
