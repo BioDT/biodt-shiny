@@ -1,0 +1,58 @@
+{
+  "bytes": 58978,
+  "groups": {
+    "landCover": {
+      "bytes": 2515,
+      "files": 1
+    },
+    "management": {
+      "bytes": 2465,
+      "files": 3
+    },
+    "soil": {
+      "bytes": 3621,
+      "files": 2
+    },
+    "weather": {
+      "bytes": 50377,
+      "files": 1
+    }
+  },
+  "files": [
+    {
+      "path": "landCover/lat51.391900_lon11.878700__grasslandCheck__allMaps.txt",
+      "bytes": 2515,
+      "sha256": "8ebe37ba4ef106ba649196e3853a6fdb73da59ff2994da44f181c87ccb48b566"
+    },
+    {
+      "path": "management/lat51.391900_lon11.878700__2024-01-01_2025-12-31__management__EUR_hda_mowing.txt",
+      "bytes": 831,
+      "sha256": "8b3fc801bca870f43f3bb436a24a11f0ccd488370afe2927b7b0eb34a4392a43"
+    },
+    {
+      "path": "management/lat51.391900_lon11.878700__2024-01-01_2025-12-31__management__GER_Lange.txt",
+      "bytes": 803,
+      "sha256": "87dcb5e28f2118745449893999bbe87a3ce33af73086f4d1f3399aff37d009f9"
+    },
+    {
+      "path": "management/lat51.391900_lon11.878700__2024-01-01_2025-12-31__management__GER_Schwieder.txt",
+      "bytes": 831,
+      "sha256": "8b3fc801bca870f43f3bb436a24a11f0ccd488370afe2927b7b0eb34a4392a43"
+    },
+    {
+      "path": "soil/lat51.391900_lon11.878700__2020__soil.txt",
+      "bytes": 869,
+      "sha256": "b8d2148eacc8f9fbb2b221de43f6a0d36e1d33076ecf24ebfbd8aeed6ca83dcd"
+    },
+    {
+      "path": "soil/lat51.391900_lon11.878700__2020__soil__data_query_protocol.txt",
+      "bytes": 2752,
+      "sha256": "01f007311d437b19e0e6c02c59727cb92301ec3fc4e650219ec2d84a10292fd0"
+    },
+    {
+      "path": "weather/lat51.391900_lon11.878700__2024-01-01_2025-12-31__weather.txt",
+      "bytes": 50377,
+      "sha256": "324628357b1f3cba36710f1095d649bb5f5a52a13532c04f98b6dcbcba8866f9"
+    }
+  ]
+}

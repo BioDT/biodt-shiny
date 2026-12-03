@@ -35,3 +35,30 @@ waiter_text <- function(
     message,
   )
 }
+
+#' @export
+update_waiter_status <- function(
+    waiter,
+    i18n,
+    title,
+    detail = NULL) {
+  detail_text <- if (is.null(detail)) {
+    "Please do not close the tab during this time."
+  } else {
+    detail
+  }
+
+  waiter$update(
+    html = waiter_text(
+      message = tagList(
+        tags$h3(i18n$translate(title), style = "color: #414f2f;"),
+        tags$br(),
+        tags$h4(i18n$translate(detail_text), style = "color: #414f2f;"),
+        tags$p(
+          i18n$translate("Please do not close or reload this tab while the simulation runs. You can use other browser tabs."),
+          style = "color: #414f2f;"
+        )
+      )
+    )
+  )
+}

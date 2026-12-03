@@ -2,6 +2,7 @@ box::use(
   shiny[
     # nolint
     reactiveVal,
+    invalidateLater,
     renderText,
     verbatimTextOutput,
     NS,
@@ -23,7 +24,7 @@ box::use(
   bslib[card, card_header, card_body, layout_column_wrap],
   shinyjs[toggle, hidden],
   htmltools[as.tags, tags, HTML],
-  stringr[str_replace],
+  stringr[str_remove],
   config,
   waiter[Waiter],
 )
@@ -32,7 +33,8 @@ box::use(
   app / logic / deimsid_coordinates[get_coords_deimsid],
   app / logic / translate_multiple_choices[translate_multiple_choices],
   app / logic / grassland / k8s[create_and_wait_k8s_job],
-  app / logic / waiter[waiter_text],
+  app / logic / grassland / pipeline_job[start_pipeline_job, pipeline_progress],
+  app / logic / waiter[waiter_text, update_waiter_status],
 )
 
 #' @export
@@ -271,6 +273,29 @@ grassland_dynamics_location_server <- function(id, i18n, session_dir) {
 
     # Counter for simulation runs
     counter <- reactiveVal(0)
+    native_job <- reactiveVal(NULL)
+
+    observe({
+      job <- native_job()
+      if (is.null(job)) return()
+      invalidateLater(2000, session)
+      if (job$process$is_alive()) {
+        progress <- pipeline_progress(file.path(job$meta$run_dir, "grassland_pipeline.log"))
+        update_waiter_status(job$waiter, i18n, progress$title, progress$detail)
+      } else {
+        result <- try(job$process$get_result(), silent = TRUE)
+        native_job(NULL)
+        job$waiter$hide()
+        if (inherits(result, "try-error")) {
+          showNotification(paste("Simulation failed:", conditionMessage(attr(result, "condition"))), type = "error", duration = NULL)
+        } else {
+          runs <- available_runs()
+          runs[[paste0("run_", job$meta$run_number)]] <- job$meta
+          available_runs(runs)
+          showNotification("Grassland simulation completed.", type = "message")
+        }
+      }
+    })
 
     observeEvent(
       input$update_map_location,
@@ -315,6 +340,11 @@ grassland_dynamics_location_server <- function(id, i18n, session_dir) {
     observeEvent(
       input$run_simulation,
       {
+        req(input$lat, input$lng, input$start_year, input$end_year)
+        if (!is.null(native_job())) {
+          showNotification("A simulation is already running in this tab.", type = "warning")
+          return()
+        }
         # Create waiter with current translations ----
         msg <- waiter_text(
           message = tagList(
@@ -362,46 +392,33 @@ grassland_dynamics_location_server <- function(id, i18n, session_dir) {
 
         run_id <- counter()
 
-        tryCatch(
+        simulation_result <- try(
           {
             if (config$get("executor") == "docker") {
-              host_base_path <- config$get("host_base_path")
-              if (!is.null(host_base_path)) {
-                mount_dir <- str_replace(run_dir, temp_dir, host_base_path)
-              } else {
-                mount_dir <- run_dir
-              }
+              model_template_dir <- Sys.getenv("UC_GRASSLAND_MODEL_DIR", "/opt/uc-grassland-model")
 
-              docker_call <- paste0(
-                'docker run -v "',
-                mount_dir,
-                '":"/output"',
-                " -e LAT=",
-                input$lat,
-                " -e LON=",
-                input$lng,
-                " -e startYear=",
-                input$start_year,
-                " -e endYear=",
-                input$end_year,
-                " -e DEIMS=",
-                input$deimsid,
-                " -e CDSAPI_URL=",
-                config$get("cdsapi_url"),
-                " -e CDSAPI_KEY=",
-                config$get("cdsapi_key"),
-                " -e HDA_USER=",
-                config$get("hda_user"),
-                " -e HDA_PASSWORD=",
-                config$get("hda_password"),
-                ' --entrypoint /bin/bash',
-                ' ghcr.io/biodt/uc-grassland',
-                ' -c "cd /uc-grassland-model && ./run_pipeline_uc_grassland.sh"'
-              )
-
-              system(docker_call)
+              process <- start_pipeline_job(list(
+                lat = input$lat,
+                lon = input$lng,
+                start_year = input$start_year,
+                end_year = input$end_year,
+                deimsid = input$deimsid,
+                cdsapi_url = config$get("cdsapi_url"),
+                cdsapi_key = config$get("cdsapi_key"),
+                hda_user = config$get("hda_user"),
+                hda_password = config$get("hda_password"),
+                output_dir = run_dir,
+                data_path = config$get("data_path"),
+                model_template_dir = model_template_dir
+              ))
+              native_job(list(process = process, waiter = w, meta = list(
+                run_number = run_id, run_dir = run_dir, lat = input$lat, lon = input$lng,
+                start_year = input$start_year, end_year = input$end_year,
+                timestamp = Sys.time(), label = paste0("Run ", run_id, " (", format(Sys.time(), "%H:%M:%S"), ")")
+              )))
+              return()
             } else if (config$get("executor") == "k8s") {
-              data_subpath <- stringr::str_remove(
+              data_subpath <- str_remove(
                 run_dir,
                 paste0(config$get("base_path"), "/")
               )
@@ -429,19 +446,21 @@ grassland_dynamics_location_server <- function(id, i18n, session_dir) {
             }
             print("Workflow execution completed.")
           },
-          error = function(e) {
-            error_msg <- paste("Simulation failed:", e$message)
-            print(error_msg)
-            showNotification(
-              error_msg,
-              type = "error",
-              duration = 10
-            )
-            # Hide waiter on error
-            w$hide()
-            stop(error_msg)
-          }
+          silent = TRUE
         )
+
+        if (inherits(simulation_result, "try-error")) {
+          error_condition <- attr(simulation_result, "condition")
+          error_msg <- paste("Simulation failed:", conditionMessage(error_condition))
+          print(error_msg)
+          showNotification(
+            error_msg,
+            type = "error",
+            duration = 10
+          )
+          w$hide()
+          stop(error_msg, call. = FALSE)
+        }
 
         # Add to available runs list
         run_id_key <- paste0("run_", counter())

@@ -1,0 +1,11 @@
+{
+  "mode": "live",
+  "elapsed_seconds": 90.5691,
+  "timed_out": true,
+  "process_success": false,
+  "pft_files": 0,
+  "pft_basic_validation": false,
+  "date_ranges": [],
+  "model_diagnostic_lines": 0,
+  "error": "Live acquisition exceeded the audit time limit; no simulation success claimed."
+}
