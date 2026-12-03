@@ -52,14 +52,16 @@ RUN git clone --depth 1 --branch "${UC_GRASSLAND_REF}" "${UC_GRASSLAND_REPO}" "$
 COPY docker/grassland/run_pipeline_uc_grassland_local.sh /usr/local/bin/run_pipeline_uc_grassland_local.sh
 RUN chmod +x /usr/local/bin/run_pipeline_uc_grassland_local.sh
 
-# Copy application code
-WORKDIR /app
+# Copy application code to the filesystem root, so the project's app/ folder is /app.
+# This layout and the bash entrypoint below match every image released up to v2026.04.28,
+# which deployments (LifeWatch ShinyProxy) were set up against. Change them only together
+# with every deployment's command, paths and mounts.
+WORKDIR /
 COPY . .
 RUN mkdir -p /app/data/shared
 
 EXPOSE 7860
 
-# Override the entrypoint of the base image
-ENTRYPOINT []
+ENTRYPOINT ["/bin/bash"]
 
 CMD ["R", "--quiet", "-e", "shiny::runApp(host='0.0.0.0', port=7860)"]

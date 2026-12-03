@@ -24,7 +24,7 @@ services:
       BASE_PATH: /app/work/shared
       HOST_BASE_PATH: ${PWD}/shared
       DATA_PATH: /app/data
-      TRANSL_FILE: /app/app/translations/translations.json
+      TRANSL_FILE: /app/translations/translations.json
       UC_GRASSLAND_MODEL_DIR: /opt/uc-grassland-model
       UC_GRASSLAND_CACHE_DIR: /app/work/shared/grassland-cache
       CDSAPI_URL: ${CDSAPI_URL:-https://cds.climate.copernicus.eu/api}
