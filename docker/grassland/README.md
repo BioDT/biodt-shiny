@@ -37,3 +37,20 @@ The original files are `S2_Germany_2017_AOA_mowing.tif` and
 by the upstream grassland check. Cache sidecars preserve attribution, license,
 original filename, and source URL. Downloads are checked for expected byte
 size and readable raster metadata before caching (approximately 241 MB total).
+
+## Weather source
+
+Fresh input preparation requests ERA5-Land weather through the copernicus package. The gridded requests
+it uses by default are queued per four-month period (3N + 2 requests for N years) and took over an hour
+for a new location in earlier measurements. `grassland_weather.install_weather_source()`, called by the
+native pipeline, switches ucgrassland's weather preparation to the ERA5-Land **time-series** dataset
+(`data_format="timeseries"`, BioDT/general-copernicus-weather-data#5): one request per location for the
+whole period, usually under a minute, interpolated from the same grid points with the same method.
+
+- `UC_GRASSLAND_WEATHER_SOURCE=timeseries` (default) uses the time series and falls back to the gridded
+  requests if the time-series request fails, e.g. if the CDS account has not accepted the Terms of Use of
+  the "ERA5-Land hourly time-series data from 1950 to present" dataset.
+- `UC_GRASSLAND_WEATHER_SOURCE=grib` keeps the gridded requests.
+- The image installs copernicus from `UC_COPERNICUS_REF` (build argument, currently the
+  `era5-land-timeseries` branch). With a copernicus version without time-series support, the gridded
+  requests are used.

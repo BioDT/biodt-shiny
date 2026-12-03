@@ -4,6 +4,10 @@ ARG UC_GRASSLAND_REPO=https://github.com/BioDT/uc-grassland.git
 ARG UC_GRASSLAND_REF=main
 ARG UC_GRASSLAND_MODEL_REPO=https://github.com/BioDT/uc-grassland-model.git
 ARG UC_GRASSLAND_MODEL_REF=unix
+# copernicus weather package with the fast ERA5-Land time-series source
+# (BioDT/general-copernicus-weather-data#5); switch to "main" once that PR is merged.
+ARG UC_COPERNICUS_REPO=https://github.com/BioDT/general-copernicus-weather-data.git
+ARG UC_COPERNICUS_REF=era5-land-timeseries
 
 ENV UC_GRASSLAND_DIR=/opt/uc-grassland
 ENV UC_GRASSLAND_MODEL_DIR=/opt/uc-grassland-model
@@ -47,6 +51,8 @@ RUN git clone --depth 1 --branch "${UC_GRASSLAND_REF}" "${UC_GRASSLAND_REPO}" "$
     python3 -m venv "${UC_GRASSLAND_VENV}" && \
     "${UC_GRASSLAND_VENV}/bin/pip" install --upgrade pip setuptools wheel && \
     "${UC_GRASSLAND_VENV}/bin/pip" install cfgrib eccodes "${UC_GRASSLAND_DIR}" && \
+    "${UC_GRASSLAND_VENV}/bin/pip" install --no-deps --force-reinstall \
+        "copernicus @ git+${UC_COPERNICUS_REPO}@${UC_COPERNICUS_REF}" && \
     ln -sfn "${UC_GRASSLAND_DIR}" /uc-grassland
 
 COPY docker/grassland/run_pipeline_uc_grassland_local.sh /usr/local/bin/run_pipeline_uc_grassland_local.sh

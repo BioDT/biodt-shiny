@@ -16,3 +16,7 @@ tests
 .env.*
 .venv*
 app/data
+
+# Python bytecode and local test logs
+**/__pycache__
+logs

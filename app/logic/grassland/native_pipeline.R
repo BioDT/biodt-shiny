@@ -238,6 +238,7 @@ run_native_grassland_pipeline <- function(
     "import sys; sys.path.insert(0, ",
     shQuote(Sys.getenv("UC_GRASSLAND_HELPER_DIR", file.path(getwd(), "docker", "grassland"))),
     "); from grassland_cache import install_cache; install_cache(); ",
+    "from grassland_weather import install_weather_source; install_weather_source(); ",
     "from ucgrassland import prep_grassland_model_input_data; ",
     "prep_grassland_model_input_data([{'lat': ",
     native_context$lat_formatted,
