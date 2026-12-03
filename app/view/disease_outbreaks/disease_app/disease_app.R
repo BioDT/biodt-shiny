@@ -17,14 +17,17 @@ box::use(
 box::use(
   app / logic / waiter[waiter_text],
   app / logic / disease_outbreaks / disease_data_load[load_simulated_data],
+  app / logic / disease_outbreaks / disease_example_map[example_map_path],
   app / logic / disease_outbreaks / disease_histogram[disease_histogram],
   app / logic / disease_outbreaks / k8s[create_and_wait_k8s_job],
+  app / view / disease_outbreaks / disease_app / disease_guide[disease_guide_ui],
 )
 
 #' @export
 disease_app_ui <- function(id, i18n) {
   ns <- shiny$NS(id)
   shiny$tagList(
+    disease_guide_ui(ns("guide"), i18n),
     shiny$sidebarLayout(
       shiny$sidebarPanel(
         shiny$fileInput(
@@ -125,21 +128,20 @@ disease_app_server <- function(
             )
         )
 
-        r_disease$tiff_raster <- terra$rast(
-          config$get("data_path") |>
-            file.path("disease_outbreak", "Mosaic_final.tif")
-        )
-        print(r_disease$tiff_raster)
+        # Preload the example map so there is something to try without an own GeoTIFF
+        example_map <- example_map_path(config$get("data_path"))
+        if (!is.null(example_map)) {
+          r_disease$tiff_raster <- terra$rast(example_map)
+          output$statusMsg <- render_status(
+            i18n$translate("An example map of Europe is preloaded, so you can try the model without your own data. To use your own map, upload a GeoTIFF file. Then select the desired area by dragging a rectangle, mark the release point with the marker and fence the area with a polygon.") # nolint: line_length_linter.
+          )
+        }
       }
     )
 
-    output$statusMsg <- shiny$renderUI({
-      shiny$tags$div(
-        i18n$translate("Upload GeoTIFF file and select desired area by dragging a rectangle. Mark the release point by using marker and fence the area by using polygon."),
-        class = "alert alert-info",
-        role = "alert"
-      )
-    })
+    output$statusMsg <- render_status(
+      i18n$translate("Upload GeoTIFF file and select desired area by dragging a rectangle. Mark the release point by using marker and fence the area by using polygon.") # nolint: line_length_linter.
+    )
 
     # shiny$reactive expression to read and process the TIFF file
     shiny$observeEvent(
@@ -147,6 +149,9 @@ disease_app_server <- function(
       {
         shiny$req(input$file) # Ensure file is uploaded
         r_disease$tiff_raster <- terra$rast(input$file$datapath)
+        output$statusMsg <- render_status(
+          i18n$translate("Your GeoTIFF file is loaded. Select the desired area by dragging a rectangle, mark the release point with the marker and fence the area with a polygon.") # nolint: line_length_linter.
+        )
       }
     )
 
@@ -609,5 +614,15 @@ disease_app_server <- function(
         )
       }
     })
+  })
+}
+
+render_status <- function(text) {
+  shiny$renderUI({
+    shiny$tags$div(
+      text,
+      class = "alert alert-info",
+      role = "alert"
+    )
   })
 }
