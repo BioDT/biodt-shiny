@@ -141,3 +141,21 @@ test_that("data_path is a mounted filesystem path rather than a direct S3 connec
   expect_null(find_prepared_inputs(NULL, 51.3919, 11.8787, 2024, 2025))
   expect_error(find_prepared_inputs("s3://example/", 51.3919, 11.8787, 2024, 2025), "mounted read-only storage")
 })
+
+test_that("prepared inputs outside Germany use the European mowing management data", {
+  fixture <- create_prepared_fixture(tempfile())
+  on.exit(unlink(fixture$root, recursive = TRUE), add = TRUE)
+  european <- sub("GER_Schwieder", "EUR_hda_mowing", fixture$management, fixed = TRUE)
+  file.rename(fixture$management, european)
+
+  inputs <- find_prepared_inputs(fixture$root, 51.3919, 11.8787, 2024, 2025)
+
+  expect_equal(
+    inputs$relative_files[[3]],
+    file.path(
+      "management",
+      "lat51.391900_lon11.878700__2024-01-01_2025-12-31__management__EUR_hda_mowing.txt"
+    )
+  )
+  expect_equal(inputs$sources[[3]], european)
+})

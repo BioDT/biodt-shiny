@@ -12,6 +12,8 @@ box::use(
 
 box::use(
   .. / .. / app / logic / grassland / native_pipeline[
+    build_native_context,
+    management_selection_command,
     run_native_grassland_pipeline,
     run_native_step,
   ],
@@ -87,6 +89,7 @@ test_that("native grassland pipeline builds the expected step sequence", {
       "Staging model scenarios...",
       "Creating simulation project...",
       "Configuring simulation files...",
+      "Selecting management data...",
       "Preparing model executable call...",
       "Running grassland simulation...",
       "Collecting simulation outputs..."
@@ -103,9 +106,11 @@ test_that("native grassland pipeline builds the expected step sequence", {
   expect_match(captured$steps[[2]]$command, "prep_grassland_model_input_data")
   expect_match(captured$steps[[2]]$command, "install_weather_source()", fixed = TRUE)
   expect_match(captured$steps[[5]]$command, "modifyConfig.py")
-  expect_match(captured$steps[[6]]$command, "runSimulation.sh")
-  expect_match(captured$steps[[7]]$command, "runReplicatedSimulations.py")
-  expect_equal(captured$steps[[8]]$workdir, context$project_dir)
+  expect_match(captured$steps[[6]]$command, "managementFile", fixed = TRUE)
+  expect_equal(captured$steps[[6]]$workdir, context$project_dir)
+  expect_match(captured$steps[[7]]$command, "runSimulation.sh")
+  expect_match(captured$steps[[8]]$command, "runReplicatedSimulations.py")
+  expect_equal(captured$steps[[9]]$workdir, context$project_dir)
   expect_false(dir.exists(work_root))
 })
 
@@ -144,4 +149,76 @@ test_that("a failing step still fails when its output is filtered", {
     "Broken step failed"
   )
   expect_true("boom" %in% readLines(log_file))
+})
+
+management_fixture <- function(sources) {
+  context <- build_native_context(
+    51.3919, 11.8787, 2023, 2024,
+    output_dir = tempfile("grassland-output."),
+    model_template_dir = tempfile("grassland-template."),
+    work_root = tempfile("grassland-work.")
+  )
+  location <- "lat51.391900_lon11.878700"
+  management_dir <- file.path(context$model_work_dir, "scenarios", location, location, "management")
+  dir.create(management_dir, recursive = TRUE)
+  dir.create(context$project_dir, recursive = TRUE)
+  for (source in sources) {
+    file.create(file.path(
+      management_dir, paste0(location, "__2023-01-01_2024-12-31__management__", source, ".txt")
+    ))
+  }
+  writeLines(
+    c(
+      "weatherFile\tweather.txt",
+      paste0(
+        "managementFile\t../../scenarios/", location, "/", location,
+        "/management/", location, "__2023-01-01_2024-12-31__management__GER_Schwieder.txt"
+      ),
+      "plantTraitsFile\tBioDT-generic/plant_traits__generic_v1.txt"
+    ),
+    file.path(context$project_dir, context$config_file)
+  )
+  context
+}
+
+run_management_selection <- function(context) {
+  quiet_waiter <- list(update = function(...) invisible(NULL))
+  identity_i18n <- list(translate = function(value) value)
+  run_native_step(
+    "Selecting management data...", "detail", management_selection_command(context),
+    character(), context$log_file, quiet_waiter, identity_i18n,
+    workdir = context$project_dir
+  )
+  readLines(file.path(context$project_dir, context$config_file))
+}
+
+test_that("management selection falls back to European mowing data outside Germany", {
+  context <- management_fixture("EUR_hda_mowing")
+  on.exit(unlink(c(context$work_root, context$output_dir), recursive = TRUE), add = TRUE)
+  dir.create(context$output_dir)
+
+  config <- run_management_selection(context)
+
+  expect_true(any(grepl("^managementFile\t.*__management__EUR_hda_mowing[.]txt$", config)))
+  expect_true("weatherFile\tweather.txt" %in% config)
+  expect_true("plantTraitsFile\tBioDT-generic/plant_traits__generic_v1.txt" %in% config)
+  expect_true(any(grepl("Management data source: EUR_hda_mowing", readLines(context$log_file))))
+})
+
+test_that("management selection prefers the German sources when available", {
+  context <- management_fixture(c("EUR_hda_mowing", "GER_Lange", "GER_Schwieder"))
+  on.exit(unlink(c(context$work_root, context$output_dir), recursive = TRUE), add = TRUE)
+  dir.create(context$output_dir)
+
+  config <- run_management_selection(context)
+
+  expect_true(any(grepl("^managementFile\t.*__management__GER_Schwieder[.]txt$", config)))
+})
+
+test_that("management selection fails clearly without a management file", {
+  context <- management_fixture(character())
+  on.exit(unlink(c(context$work_root, context$output_dir), recursive = TRUE), add = TRUE)
+  dir.create(context$output_dir)
+
+  expect_error(run_management_selection(context), "No management data file found")
 })

@@ -94,6 +94,15 @@ slice_dated_file <- function(source, target, first_date, last_date) {
   invisible(target)
 }
 
+#' Management data sources, in order of preference
+#'
+#' ucgrassland writes GER_Schwieder and GER_Lange files for German locations only and
+#' EUR_hda_mowing for all locations. uc-grassland-model's modifyConfig.py always configures
+#' GER_Schwieder; the native pipeline and the prepared-input lookup use the first source that
+#' exists instead, so locations outside Germany can run.
+#' @export
+management_sources <- c("GER_Schwieder", "GER_Lange", "EUR_hda_mowing")
+
 #' Find prepared model inputs for a site and period on the read-only data storage
 #'
 #' Weather and management files may cover a wider period than requested: the requested
@@ -122,10 +131,30 @@ find_prepared_inputs <- function(
   location <- sprintf("lat%.6f_lon%.6f", as.numeric(lat), as.numeric(lon))
   period <- paste0(start_year, "-01-01_", end_year, "-12-31")
   root <- file.path(data_path, "grassland", "scenarios", location)
+
+  # First management source (in management_sources order) with a file covering the request
+  management_source <- NULL
+  management_name <- NULL
+  for (source in management_sources) {
+    management_name <- covering_period_file(
+      file.path(root, "management"), location, paste0("management__", source, ".txt"),
+      start_year, end_year
+    )
+    if (!is.null(management_name)) {
+      management_source <- source
+      break
+    }
+  }
+  if (is.null(management_source)) {
+    return(NULL)
+  }
+
   relative_files <- c(
     weather = file.path("weather", paste0(location, "__", period, "__weather.txt")),
     soil = file.path("soil", paste0(location, "__2020__soil.txt")),
-    management = file.path("management", paste0(location, "__", period, "__management__GER_Schwieder.txt"))
+    management = file.path(
+      "management", paste0(location, "__", period, "__management__", management_source, ".txt")
+    )
   )
   source_names <- list(
     weather = covering_period_file(
@@ -134,9 +163,7 @@ find_prepared_inputs <- function(
     soil = if (file.exists(file.path(root, relative_files[["soil"]]))) {
       basename(relative_files[["soil"]])
     },
-    management = covering_period_file(
-      file.path(root, "management"), location, "management__GER_Schwieder.txt", start_year, end_year
-    )
+    management = management_name
   )
   if (any(vapply(source_names, is.null, logical(1)))) {
     return(NULL)
