@@ -563,6 +563,49 @@
       "NeedsCompilation": "yes",
       "Repository": "CRAN"
     },
+    "biodt.recreation": {
+      "Package": "biodt.recreation",
+      "Version": "1.0.0",
+      "Source": "GitHub",
+      "Title": "BioDT Recreational Potential Model for Scotland",
+      "Authors@R": "c( person(\"Will\", \"Bolton\", role = c(\"aut\")), person(\"Chris\", \"Andrews\", role = c(\"aut\")), person(\"Simon\", \"Rolph\", role = c(\"aut\")), person(\"Maddalena\", \"Tigli\", role = c(\"aut\")), person(\"Joe\", \"Marsh Rossney\", email = \"17361029+jmarshrossney@users.noreply.github.com\", role = c(\"aut\", \"cre\")) )",
+      "Description": "This package provides the BioDT Recreational Potential Model, which was developed by researchers at the UK Centre for Ecology & Hydrology. The model takes a geographic area and a collection of numerical parameters that we call a recreational 'persona', and computes a scalar metric that represents what we call the 'Recreational Potential' for each point or pixel in the area considered.",
+      "License": "MIT + file LICENSE",
+      "Depends": [
+        "R (>= 4.4)"
+      ],
+      "Imports": [
+        "readr",
+        "terra",
+        "bslib",
+        "leaflet",
+        "leaflet.extras",
+        "shiny",
+        "waiter"
+      ],
+      "Suggests": [
+        "devtools",
+        "knitr",
+        "lintr",
+        "quarto",
+        "R.utils",
+        "rprojroot",
+        "testthat",
+        "styler"
+      ],
+      "Encoding": "UTF-8",
+      "Roxygen": "list(markdown = TRUE)",
+      "RoxygenNote": "7.3.2",
+      "VignetteBuilder": "quarto",
+      "Author": "Will Bolton [aut], Chris Andrews [aut], Simon Rolph [aut], Maddalena Tigli [aut], Joe Marsh Rossney [aut, cre]",
+      "Maintainer": "Joe Marsh Rossney <17361029+jmarshrossney@users.noreply.github.com>",
+      "RemoteType": "github",
+      "RemoteHost": "api.github.com",
+      "RemoteUsername": "BioDT",
+      "RemoteRepo": "uc-ces-recreation",
+      "RemoteRef": "v1.0",
+      "RemoteSha": "c5f60e3088ae91fc395a58a160af3ccf07b3970e"
+    },
     "bit": {
       "Package": "bit",
       "Version": "4.6.0",
