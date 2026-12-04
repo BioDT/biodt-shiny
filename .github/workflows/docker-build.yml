@@ -104,11 +104,27 @@ jobs:
             echo "is_tag=false" >> $GITHUB_OUTPUT
           fi
 
-      - name: Build and push base image
+      # Slim image the app is built on (Dockerfile's BASE_IMAGE).
+      - name: Build and push base runtime image
         uses: docker/build-push-action@v5
         with:
           context: .
           file: containers/base/Dockerfile
+          target: runtime
+          push: true
+          tags: |
+            ghcr.io/biodt/shiny-base:runtime
+            ghcr.io/biodt/shiny-base:runtime-${{ github.sha }}
+            ${{ steps.tag.outputs.is_tag == 'true' && format('ghcr.io/biodt/shiny-base:runtime-{0}', steps.tag.outputs.version) || '' }}
+
+      # Runtime plus Node.js and Cypress libraries, used by rhino-test.yml. Reuses the
+      # runtime layers built in the previous step.
+      - name: Build and push base CI image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: containers/base/Dockerfile
+          target: ci
           push: true
           tags: |
             ghcr.io/biodt/shiny-base:latest

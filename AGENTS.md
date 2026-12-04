@@ -38,7 +38,7 @@ Every user-visible string goes through `i18n$translate("English text")`; the Eng
 
 ## Verify before calling work done
 
-Run from the project root in R. The host renv library may be incomplete; run `renv::restore()` first, or run the checks inside `ghcr.io/biodt/shiny-base:latest`, the image CI uses.
+Run from the project root in R. The host renv library may be incomplete; run `renv::restore()` first, or run the checks inside `ghcr.io/biodt/shiny-base:latest`, the image CI uses. The app image builds on the slimmer `ghcr.io/biodt/shiny-base:runtime` tag, which lacks Node.js and Cypress (both targets live in `containers/base/Dockerfile`).
 1. `rhino::lint_r()`: zero new lints in touched files. Lint caps lines at 100 characters, while `air.toml` formats to 120; the lint limit wins.
 2. `rhino::test_r()`: green. New logic gets a `tests/testthat/test-<pdt>-<topic>.R` that imports it as `.. / .. / app / logic / <pdt> / <file>[fn]`; module servers can use `shiny::testServer()`.
 3. Touched SCSS or `app/js/index.js`: `rhino::build_sass()` / `rhino::build_js()` succeed and the rebuilt `app/static` files are staged.

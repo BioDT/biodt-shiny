@@ -16,3 +16,9 @@ tests
 .env.*
 .venv*
 app/data
+.rhino/node_modules
+.claude
+.tokensave
+logs
+**/__pycache__
+**/.DS_Store
