@@ -45,6 +45,55 @@ RUN git clone --depth 1 --branch "${UC_GRASSLAND_REF}" "${UC_GRASSLAND_REPO}" "$
     "${UC_GRASSLAND_VENV}/bin/pip" install --no-cache-dir --upgrade pip setuptools wheel && \
     "${UC_GRASSLAND_VENV}/bin/pip" install --no-cache-dir cfgrib eccodes "${UC_GRASSLAND_DIR}"
 
+# Build stage for the Disease Outbreaks model: swifco-rs (UFZ), a Rust extension for Python.
+# Rust stays here; the final image gets a virtualenv holding the compiled extension and OpenCV
+# (for the run videos). The app's driver script is docker/disease_outbreaks/shiny.py.
+# The extension (PyO3 / rust-numpy 0.17) predates NumPy 2, so the virtualenv layers on
+# Ubuntu's python3-gdal, python3-shapely and python3-yaml, which bring NumPy 1.26.
+FROM ${BASE_IMAGE} AS disease-build
+
+ARG SWIFCO_REPO=https://git.ufz.de/ecoepi/swifco-rs.git
+ARG SWIFCO_REF=85d0089160840cf0d5dabd4379e13655d43bbd63
+ARG RUST_VERSION=1.85.0
+ARG RUSTUP_SHA256=6aeece6993e902708983b209d04c0d1dbb14ebb405ddb87def578d41f920f56d
+
+ENV RUSTUP_HOME=/usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo
+ENV PATH=/usr/local/cargo/bin:${PATH}
+
+RUN apt-get update -qy && \
+    apt-get install -qy \
+        build-essential \
+        python3 \
+        python3-dev \
+        python3-gdal \
+        python3-pip \
+        python3-shapely \
+        python3-venv \
+        python3-yaml \
+        && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSLo /tmp/rustup-init \
+        https://static.rust-lang.org/rustup/archive/1.27.1/x86_64-unknown-linux-gnu/rustup-init && \
+    echo "${RUSTUP_SHA256} /tmp/rustup-init" | sha256sum -c - && \
+    chmod +x /tmp/rustup-init && \
+    /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "${RUST_VERSION}" && \
+    rm /tmp/rustup-init
+
+RUN git clone "${SWIFCO_REPO}" /opt/swifco-rs && \
+    git -C /opt/swifco-rs checkout "${SWIFCO_REF}"
+
+RUN python3 -m venv --system-site-packages /opt/swifco-venv && \
+    /opt/swifco-venv/bin/pip wheel --no-cache-dir --no-deps -w /tmp/wheels /opt/swifco-rs && \
+    echo "numpy<2" > /tmp/constraints.txt && \
+    /opt/swifco-venv/bin/pip install --no-cache-dir -c /tmp/constraints.txt \
+        /tmp/wheels/swifco_rs-*.whl \
+        opencv-python-headless==4.10.0.84 && \
+    /opt/swifco-venv/bin/pip uninstall -qy pip && \
+    rm -rf /tmp/wheels /tmp/constraints.txt
+
 FROM ${BASE_IMAGE}
 
 ENV UC_GRASSLAND_DIR=/opt/uc-grassland
@@ -52,15 +101,23 @@ ENV UC_GRASSLAND_MODEL_DIR=/opt/uc-grassland-model
 ENV UC_GRASSLAND_VENV=/opt/uc-grassland-venv
 ENV PATH=${UC_GRASSLAND_VENV}/bin:${UC_GRASSLAND_MODEL_DIR}/build:${PATH}
 
-# The virtualenv links to the system interpreter, so the runtime needs python3 itself.
+# The virtualenvs link to the system interpreter, so the runtime needs python3 itself.
+# The disease model's virtualenv also uses Ubuntu's GDAL, Shapely, YAML and NumPy packages.
 RUN apt-get update -qy && \
-    apt-get install -qy python3 && \
+    apt-get install -qy \
+        python3 \
+        python3-gdal \
+        python3-shapely \
+        python3-yaml \
+        && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=grassland-build /opt/uc-grassland-model /opt/uc-grassland-model
 COPY --from=grassland-build /opt/uc-grassland /opt/uc-grassland
 COPY --from=grassland-build /opt/uc-grassland-venv /opt/uc-grassland-venv
+COPY --from=disease-build /opt/swifco-venv /opt/swifco-venv
+COPY --from=disease-build /opt/swifco-rs/LICENSE.md /opt/swifco-rs/LICENSE.md
 RUN ln -sf "${UC_GRASSLAND_MODEL_DIR}/build/GRASSMIND3" /usr/local/bin/GRASSMIND3 && \
     ln -sfn "${UC_GRASSLAND_MODEL_DIR}" /uc-grassland-model && \
     ln -sfn "${UC_GRASSLAND_DIR}" /uc-grassland

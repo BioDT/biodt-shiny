@@ -46,7 +46,7 @@ To stop the application, press `Ctrl+C` or run:
 docker compose down
 ```
 
-**Note:** The Honeybee and Disease Outbreaks pDTs require Docker socket access (`/var/run/docker.sock`) which is already configured in the `docker-compose.yml` file.
+**Note:** The Honeybee pDT requires Docker socket access (`/var/run/docker.sock`), which is already configured in the `docker-compose.yml` file. The Grassland and Disease Outbreaks models are bundled in the app image and run without it.
 
 ### Grassland prepared inputs
 
