@@ -24,7 +24,6 @@ box::use(
   bslib[card, card_header, card_body, layout_column_wrap],
   shinyjs[toggle, hidden],
   htmltools[as.tags, tags, HTML],
-  stringr[str_remove],
   config,
   waiter[Waiter],
 )
@@ -32,7 +31,6 @@ box::use(
 box::use(
   app / logic / deimsid_coordinates[get_coords_deimsid],
   app / logic / translate_multiple_choices[translate_multiple_choices],
-  app / logic / grassland / k8s[create_and_wait_k8s_job],
   app / logic / grassland / pipeline_job[start_pipeline_job, pipeline_progress],
   app / logic / waiter[waiter_text, update_waiter_status],
 )
@@ -388,63 +386,45 @@ grassland_dynamics_location_server <- function(id, i18n, session_dir) {
         print(paste("Year range:", input$start_year, "-", input$end_year))
 
         # Run workflow ----
+        # Grassland always runs the pipeline bundled in the app image, in a background R process,
+        # whatever config "executor" is set to; executor only selects how other pDTs start models.
+        # The observer on native_job() reports progress and registers the finished run.
         print("Starting the workflow execution.")
 
         run_id <- counter()
 
         simulation_result <- try(
           {
-            if (config$get("executor") == "docker") {
-              model_template_dir <- Sys.getenv("UC_GRASSLAND_MODEL_DIR", "/opt/uc-grassland-model")
+            model_template_dir <- Sys.getenv("UC_GRASSLAND_MODEL_DIR", "/opt/uc-grassland-model")
 
-              process <- start_pipeline_job(list(
+            process <- start_pipeline_job(list(
+              lat = input$lat,
+              lon = input$lng,
+              start_year = input$start_year,
+              end_year = input$end_year,
+              deimsid = input$deimsid,
+              cdsapi_url = config$get("cdsapi_url"),
+              cdsapi_key = config$get("cdsapi_key"),
+              hda_user = config$get("hda_user"),
+              hda_password = config$get("hda_password"),
+              output_dir = run_dir,
+              data_path = config$get("data_path"),
+              model_template_dir = model_template_dir
+            ))
+            native_job(list(
+              process = process,
+              waiter = w,
+              meta = list(
+                run_number = run_id,
+                run_dir = run_dir,
                 lat = input$lat,
                 lon = input$lng,
                 start_year = input$start_year,
                 end_year = input$end_year,
-                deimsid = input$deimsid,
-                cdsapi_url = config$get("cdsapi_url"),
-                cdsapi_key = config$get("cdsapi_key"),
-                hda_user = config$get("hda_user"),
-                hda_password = config$get("hda_password"),
-                output_dir = run_dir,
-                data_path = config$get("data_path"),
-                model_template_dir = model_template_dir
-              ))
-              native_job(list(process = process, waiter = w, meta = list(
-                run_number = run_id, run_dir = run_dir, lat = input$lat, lon = input$lng,
-                start_year = input$start_year, end_year = input$end_year,
-                timestamp = Sys.time(), label = paste0("Run ", run_id, " (", format(Sys.time(), "%H:%M:%S"), ")")
-              )))
-              return()
-            } else if (config$get("executor") == "k8s") {
-              data_subpath <- str_remove(
-                run_dir,
-                paste0(config$get("base_path"), "/")
+                timestamp = Sys.time(),
+                label = paste0("Run ", run_id, " (", format(Sys.time(), "%H:%M:%S"), ")")
               )
-
-              print(paste("Executing Kubernetes job for run_id:", run_id))
-              print(paste("Data subpath:", data_subpath))
-
-              # Call k8s workflow
-              create_and_wait_k8s_job(
-                data_subpath = data_subpath,
-                run_id = run_id,
-                lat = input$lat,
-                lon = input$lng,
-                start_year = input$start_year,
-                end_year = input$end_year,
-                deimsid = input$deimsid,
-                cdsapi_url = config$get("cdsapi_url"),
-                cdsapi_key = config$get("cdsapi_key"),
-                hda_user = config$get("hda_user"),
-                hda_password = config$get("hda_password")
-              )
-              print("Kubernetes job completed successfully.")
-            } else {
-              stop("Invalid executor type: ", config$get("executor"))
-            }
-            print("Workflow execution completed.")
+            ))
           },
           silent = TRUE
         )
@@ -461,35 +441,6 @@ grassland_dynamics_location_server <- function(id, i18n, session_dir) {
           w$hide()
           stop(error_msg, call. = FALSE)
         }
-
-        # Add to available runs list
-        run_id_key <- paste0("run_", counter())
-        run_meta <- list(
-          run_number = counter(),
-          run_dir = run_dir,
-          lat = input$lat,
-          lon = input$lng,
-          start_year = input$start_year,
-          end_year = input$end_year,
-          timestamp = Sys.time(),
-          label = paste0(
-            "Run ",
-            counter(),
-            " (",
-            format(Sys.time(), "%H:%M:%S"),
-            ")"
-          )
-        )
-
-        # Update available runs
-        runs <- available_runs()
-        runs[[run_id_key]] <- run_meta
-        available_runs(runs)
-
-        print(paste("Added run to available_runs list:", run_id_key))
-
-        # Hide waiter ----
-        w$hide()
       }
     )
 
