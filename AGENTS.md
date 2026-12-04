@@ -32,7 +32,7 @@ Every user-visible string goes through `i18n$translate("English text")`; the Eng
 
 - Values come from `config.yml` via `config$get()`, selected by `R_CONFIG_ACTIVE` (`dev`, `prod`, `local_docker`, `k8s`). Secrets (`CDSAPI_KEY`, `HDA_*`, `KUBERNETES_*`) arrive as env vars from the gitignored `.Renviron`, never from tracked files.
 - `data_path` is **read-only** input data (a LifeWatch S3 mount in production). `base_path` is the **writable** root for per-session output. Write only under `session_dir` (inside `base_path`).
-- External model runs branch on `config$get("executor")`: `"docker"` (local, needs `/var/run/docker.sock`) or `"k8s"` (`app/logic/<pdt>/k8s.R`). A new model run supports both branches and errors on any other value.
+- External model runs branch on `config$get("executor")`: `"docker"` (local, needs `/var/run/docker.sock`) or `"k8s"` (`app/logic/<pdt>/k8s.R`). A new model run supports both branches and errors on any other value. Grassland is the exception: it always runs the pipeline bundled in the app image (`app/logic/grassland/pipeline_job.R`) and ignores `executor`.
 - Model input/output files are UTF-8 with non-ASCII headers (`PAR[µmolm-2s-1]`). Read them with `readr` or `read.delim(..., encoding = "UTF-8")` so column matching works in any locale, including `C`. Test fixtures write them with `write_tab_file()` in `tests/testthat/grassland_prepared_fixture.R`.
 - `app/data/` is gitignored and must be requested from maintainers. Tests never read it; they build fixtures in `tempdir()`, as `tests/testthat/grassland_prepared_fixture.R` does.
 
