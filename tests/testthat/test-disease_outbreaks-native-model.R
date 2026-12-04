@@ -6,6 +6,7 @@ box::use(
     expect_true,
     test_that
   ],
+  zip[zip_list],
 )
 
 box::use(
@@ -14,6 +15,7 @@ box::use(
     disease_model_log_tail,
     disease_model_start,
     disease_model_succeeded,
+    disease_run_zip,
   ],
 )
 
@@ -89,4 +91,18 @@ test_that("log tail returns the last lines, or nothing without a log", {
 
   writeLines(paste("line", 1:8), file.path(run_dir, "model.log"))
   expect_equal(disease_model_log_tail(run_dir, n = 2), c("line 7", "line 8"))
+})
+
+test_that("run zip holds the run folder with its outputs", {
+  run_dir <- file.path(tempfile("disease-runs."), "2026-12-04-12-00-00")
+  dir.create(file.path(run_dir, "epi_stat_outputs"), recursive = TRUE)
+  writeLines("0,1", file.path(run_dir, "epi_stat_outputs", "epi_stat_infected_tick_0.csv"))
+  writeLines("log", file.path(run_dir, "model.log"))
+  zipfile <- tempfile(fileext = ".zip")
+
+  disease_run_zip(run_dir, zipfile)
+
+  entries <- zip_list(zipfile)$filename
+  expect_true("2026-12-04-12-00-00/model.log" %in% entries)
+  expect_true("2026-12-04-12-00-00/epi_stat_outputs/epi_stat_infected_tick_0.csv" %in% entries)
 })

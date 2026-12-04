@@ -2619,23 +2619,6 @@
       "el": "Παρακαλώ περιμένετε, η μοντελοποίηση ξεκίνησε"
     },
     {
-      "en": "The outputs are successfully exported to",
-      "cz": "Výstupy byly úspěšně exportovány do",
-      "fi": "Tulokset on onnistuneesti viety kohteeseen",
-      "it": "Gli output sono stati esportati con successo in",
-      "nl": "De uitvoer is succesvol geëxporteerd naar",
-      "est": "Väljundid on edukalt eksporditud kohta",
-      "sv": "Utdata har framgångsrikt exporterats till",
-      "de": "Die Ausgaben wurden erfolgreich exportiert nach",
-      "no": "Utdataene er vellykket eksportert til",
-      "da": "Outputtet er succesfuldt eksporteret til",
-      "es": "Las salidas se exportaron exitosamente a",
-      "pt": "As saídas foram exportadas com sucesso para",
-      "sl": "Izhodi so bili uspešno izvoženi v",
-      "bg": "Изходите са успешно експортирани в",
-      "el": "Οι έξοδοι εξήχθησαν επιτυχώς στο"
-    },
-    {
       "en": "Disease Outbreak pDT",
       "cz": "Prototyp DT - Ohniska nákazy",
       "fi": "Tautipurkauksen pDT",
