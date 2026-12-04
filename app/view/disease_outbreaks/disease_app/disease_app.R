@@ -5,7 +5,6 @@ box::use(
   waiter[Waiter],
   leaflet,
   leaflet.extras,
-  zip[zip],
   jsonlite,
   terra,
   readr,
@@ -23,6 +22,7 @@ box::use(
     disease_model_log_tail,
     disease_model_start,
     disease_model_succeeded,
+    disease_run_zip,
   ],
   app / view / disease_outbreaks / disease_app / disease_guide[disease_guide_ui],
 )
@@ -54,7 +54,7 @@ disease_app_ui <- function(id, i18n) {
           )
         ),
         hidden(
-          shiny$actionButton(
+          shiny$downloadButton(
             ns("export_zip"),
             i18n$translate("Export Outputs"),
             icon = shiny$icon("file-zipper")
@@ -601,23 +601,17 @@ disease_app_server <- function(
       }
     )
 
-    # Observe export zip button press
-    shiny$observeEvent(input$export_zip, {
-      # Ensure outputs directory exists
-      shiny$req(dir.exists(r_disease$run_dir))
-
-      # Generate filename with timestamp
-      file_name <- paste0("outputs_", format(Sys.time(), "%Y%m%d%H%M%S"), ".zip")
-
-      zip(zipfile = file_name, files = r_disease$run_dir)
-
-      if (file.exists(file_name)) {
-        shiny$showNotification(
-          paste(i18n$t("The outputs are successfully exported to"), file_name),
-          type = "message"
-        )
-      }
-    })
+    # Export: the run folder as a zip, downloaded to the browser
+    output$export_zip <- shiny$downloadHandler(
+      filename = function() {
+        paste0("disease_outbreaks_", basename(r_disease$run_dir), ".zip")
+      },
+      content = function(file) {
+        shiny$req(r_disease$run_dir, dir.exists(r_disease$run_dir))
+        disease_run_zip(r_disease$run_dir, file)
+      },
+      contentType = "application/zip"
+    )
   })
 }
 

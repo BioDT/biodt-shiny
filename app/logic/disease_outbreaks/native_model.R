@@ -1,6 +1,7 @@
 box::use(
   processx[process],
   utils[tail],
+  zip[zip],
 )
 
 # Runs the Disease Outbreaks model (swifco-rs) bundled in the app image: the driver script
@@ -76,4 +77,11 @@ disease_model_log_tail <- function(run_dir, n = 5) {
     return(character(0))
   }
   tail(readLines(log_file, warn = FALSE), n)
+}
+
+#' Zip a run's outputs into `zipfile`, with the run folder as the archive's top level.
+#' @export
+disease_run_zip <- function(run_dir, zipfile) {
+  zip(zipfile, files = basename(run_dir), root = dirname(run_dir))
+  invisible(zipfile)
 }
