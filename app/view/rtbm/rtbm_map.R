@@ -22,7 +22,6 @@ box::use(
     leaflet,
     addTiles,
     setView,
-    addProviderTiles,
     clearShapes,
     addCircles,
     addCircleMarkers,
@@ -248,7 +247,7 @@ map_module_server <- function(id, finland_border, current_date, species_data, se
     output$rasterMap <- renderLeaflet({
       # Create the base map
       m <- leaflet() |>
-        addProviderTiles("CartoDB.Positron") |>
+        addTiles() |>
         # Set view to focus on southern Finland where most observations are
         setView(lng = 25.0, lat = 62.0, zoom = 6) |>
         # Add hover info display (initially hidden)
@@ -385,7 +384,7 @@ map_module_server <- function(id, finland_border, current_date, species_data, se
               }
 
               # Base map setup is done in renderLeaflet, proxy modifies it.
-              # No need for: m <- leaflet() |> addProviderTiles(...) |> setView(...)
+              # No need for: m <- leaflet() |> addTiles() |> setView(...)
 
               # Add Finland border if available using proxy
               # if (!is.null(finland_border)) {
