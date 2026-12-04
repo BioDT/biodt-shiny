@@ -72,7 +72,76 @@ mod_acknowledgements_ui <- function(id, i18n) {
             target = "_blank"
           ), ".")
         )
+      ),
+      card(
+        id = ns("licences"),
+        class = "mt-2 mx-md-3 card-shadow",
+        card_header(
+          tags$h2(
+            i18n$translate("Software licences"),
+            class = "card_title"
+          ),
+        ),
+        card_body(
+          tags$p(
+            i18n$translate("The BioDT Shiny web app is open-source software released under the MIT License."), # nolint: line_length_linter.
+            " ",
+            tags$a(
+              "BioDT/biodt-shiny", icon("github"),
+              href = "https://github.com/BioDT/biodt-shiny",
+              target = "_blank"
+            )
+          ),
+          tags$p(
+            i18n$translate(
+              "The app bundles the following external model software, each distributed under its own licence:" # nolint: line_length_linter.
+            )
+          ),
+          tags$ul(
+            licence_item(
+              "GRASSMIND grassland model (Grassland pDT)",
+              "EUPL-1.2",
+              "https://github.com/BioDT/uc-grassland-model"
+            ),
+            licence_item(
+              "uc-grassland model input preparation (Grassland pDT)",
+              "EUPL-1.2",
+              "https://github.com/BioDT/uc-grassland"
+            ),
+            licence_item(
+              "swifco-rs wild boar disease model, UFZ (Disease Outbreaks pDT)",
+              "GPL-3.0",
+              "https://git.ufz.de/ecoepi/swifco-rs"
+            ),
+            licence_item(
+              "Docker command-line client (Honeybee pDT)",
+              "Apache-2.0",
+              "https://github.com/docker/cli"
+            )
+          ),
+          tags$p(
+            i18n$translate(
+              "R, Python, GDAL and the other packages and libraries the app uses are distributed under their own open-source licences." # nolint: line_length_linter.
+            )
+          )
+        )
       )
     )
+  )
+}
+
+# One bundled program: its name, SPDX licence identifier (linked to the licence text) and source.
+licence_item <- function(name, licence, source_url) {
+  # .noWS keeps the rendered line as "name: licence, source", without stray spaces.
+  tags$li(
+    paste0(name, ": "),
+    tags$a(
+      licence,
+      href = paste0("https://spdx.org/licenses/", licence, ".html"),
+      target = "_blank",
+      .noWS = "outside"
+    ),
+    ", ",
+    tags$a(source_url, href = source_url, target = "_blank", .noWS = "outside")
   )
 }

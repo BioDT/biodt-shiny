@@ -19,7 +19,11 @@ box::use(
   app / logic / disease_outbreaks / disease_data_load[load_simulated_data],
   app / logic / disease_outbreaks / disease_example_map[example_map_path],
   app / logic / disease_outbreaks / disease_histogram[disease_histogram],
-  app / logic / disease_outbreaks / k8s[create_and_wait_k8s_job],
+  app / logic / disease_outbreaks / native_model[
+    disease_model_log_tail,
+    disease_model_start,
+    disease_model_succeeded,
+  ],
   app / view / disease_outbreaks / disease_app / disease_guide[disease_guide_ui],
 )
 
@@ -38,7 +42,6 @@ disease_app_ui <- function(id, i18n) {
           buttonLabel = i18n$translate("Browse...")
         ),
         disabled(shiny$actionButton(ns("run_command"), i18n$translate("Run model"))),
-        shiny$verbatimTextOutput(ns("command_output")), # Display WSL command output
         shiny$hr(), # Add a horizontal line for visual separation
         hidden(
           shiny$sliderInput(
@@ -356,7 +359,37 @@ disease_app_server <- function(
       }
     })
 
-    # Run WSL Command
+    # Run of the bundled Disease Outbreaks model in progress, or NULL
+    disease_job <- shiny$reactiveVal(NULL)
+
+    shiny$observe({
+      job <- disease_job()
+      if (is.null(job)) {
+        return()
+      }
+      if (job$process$is_alive()) {
+        shiny$invalidateLater(2000, session)
+        return()
+      }
+      disease_job(NULL)
+      r_disease$num_runs <- r_disease$num_runs + 1
+      if (disease_model_succeeded(job$run_dir, job$process$get_exit_status())) {
+        r_disease$run_success <- r_disease$run_success + 1
+      } else {
+        log_tail <- disease_model_log_tail(job$run_dir)
+        print(paste(c("Disease Outbreaks model failed:", log_tail), collapse = "\n"))
+        output$statusMsg <- shiny$renderUI({
+          shiny$tags$div(
+            shiny$tags$p(i18n$translate("Modelling failed.")),
+            shiny$tags$pre(paste(log_tail, collapse = "\n")),
+            class = "alert alert-danger",
+            role = "alert"
+          )
+        })
+      }
+    })
+
+    # Run the model
     shiny$observeEvent(
       input$run_command,
       ignoreInit = TRUE,
@@ -366,6 +399,10 @@ disease_app_server <- function(
           r_disease$release_point,
           r_disease$fences
         )
+        if (!is.null(disease_job())) {
+          shiny$showNotification(i18n$translate("The model is already running."), type = "warning")
+          return()
+        }
 
         r_disease$run_dir <- file.path(
           temp_dir,
@@ -398,50 +435,17 @@ disease_app_server <- function(
           fence_polygon <- ""
         }
 
-        if (config$get("executor") == "docker") {
-          wsl_command <- sprintf(
-            'docker run -e INPUT_MAP="map.tif" -e COMPUTED_AREA=%s -e RELEASE_COORDS=%s -e FENCE_COORDS=%s -e OUTPUT_DIR="/code/outputs" -v "%s:/code/outputs" asf_dckr python /code/experiments/shiny.py',
-            shQuote(area),
-            shQuote(release_coord),
-            shQuote(fence_polygon),
-            r_disease$run_dir
-          )
-
-          print(wsl_command)
-          # Run the command and capture output
-          tryCatch(
-            {
-              command_output <- system(wsl_command)
-              output$command_output <- shiny$renderPrint({
-                command_output
-              })
-            },
-            error = function(e) {
-              output$command_output <- shiny$renderPrint({
-                paste(i18n$t("Error executing WSL command:"), e$message)
-              })
-            }
-          )
-        } else if (config$get("executor") == "k8s") {
-          data_subpath <- stringr::str_remove(
-            r_disease$run_dir,
-            paste0(config$get("base_path"), "/")
-          )
-
-          create_and_wait_k8s_job(
-            data_subpath,
-            r_disease$num_runs,
-            shQuote(area),
-            shQuote(release_coord),
-            shQuote(fence_polygon)
-          )
-        } else {
-          stop("Invalid executor type: ", config$get("executor"))
-        }
-        r_disease$num_runs <- r_disease$num_runs + 1
-        if (dir.exists(file.path(r_disease$run_dir, "epi_stat_outputs"))) {
-          r_disease$run_success <- r_disease$run_success + 1
-        }
+        # The model runs in a background process; the observer on disease_job() reports
+        # the outcome, so the session stays responsive meanwhile.
+        disease_job(list(
+          process = disease_model_start(
+            run_dir = r_disease$run_dir,
+            area = area,
+            release_coords = release_coord,
+            fence_coords = as.character(fence_polygon)
+          ),
+          run_dir = r_disease$run_dir
+        ))
       }
     )
 

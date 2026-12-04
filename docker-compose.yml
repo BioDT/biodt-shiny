@@ -16,7 +16,7 @@ services:
     volumes:
       - "${PWD}/app/data:/app/data:ro"
       - "${PWD}/shared:/app/work/shared"
-      # docker.sock is required for docker executor Honeybee and Disease Outbreaks pDTs
+      # docker.sock is required for the docker executor of the Honeybee pDT
       - "/var/run/docker.sock:/var/run/docker.sock"
     environment:
       SHINY_LOG_LEVEL: debug
