@@ -4,8 +4,60 @@ box::use(
 
 box::use(
   .. / waiter[update_waiter_status],
-  . / prepared_inputs[find_prepared_inputs, prepared_inputs_command],
+  . / prepared_inputs[find_prepared_inputs, prepared_inputs_command, management_sources],
 )
+
+#' Shell command that points the model configuration at the available management data
+#'
+#' uc-grassland-model's modifyConfig.py always writes the German-only GER_Schwieder file into
+#' `managementFile`. Run in the project directory after it, this command uses the first file of
+#' management_sources that exists in the staged scenario, so that locations outside Germany
+#' (EUR_hda_mowing only) can run. It fails if no management file or no `managementFile`
+#' entry exists.
+#' @export
+management_selection_command <- function(native_context) {
+  location <- paste0("lat", native_context$lat_formatted, "_lon", native_context$lon_formatted)
+  period <- paste0(native_context$first_year, "-01-01_", native_context$last_year, "-12-31")
+  management_dir <- file.path("..", "..", "scenarios", location, location, "management")
+  config <- shQuote(native_context$config_file)
+  config_tmp <- shQuote(paste0(native_context$config_file, ".tmp"))
+  awk_program <- paste(
+    "BEGIN { FS = OFS = \"\\t\" }",
+    "$1 == \"managementFile\" { $2 = value; found = 1 }",
+    "{ print }",
+    "END { exit !found }"
+  )
+  file_stem <- shQuote(paste0(location, "__", period, "__management__"))
+  missing_entry <- shQuote(paste("No managementFile entry in", native_context$config_file))
+  missing_file <- shQuote(paste0(
+    "No management data file found in ", management_dir,
+    " (looked for ", paste(management_sources, collapse = ", "), ")"
+  ))
+  paste(
+    c(
+      paste0("dir=", shQuote(management_dir)),
+      paste0("for source in ", paste(management_sources, collapse = " "), "; do"),
+      paste0("file=", file_stem, "\"${source}.txt\""),
+      "if [ -f \"$dir/$file\" ]; then",
+      paste0(
+        "if awk -v value=\"$dir/$file\" ", shQuote(awk_program), " ", config,
+        " > ", config_tmp, "; then"
+      ),
+      paste0("mv ", config_tmp, " ", config),
+      "echo \"Management data source: $source ($file)\"",
+      "exit 0",
+      "fi",
+      paste0("rm -f ", config_tmp),
+      paste0("echo ", missing_entry, " >&2"),
+      "exit 1",
+      "fi",
+      "done",
+      paste0("echo ", missing_file, " >&2"),
+      "exit 1"
+    ),
+    collapse = "\n"
+  )
+}
 
 #' @export
 native_env_value <- function(value) {
@@ -120,6 +172,26 @@ command_output_tail <- function(log_file, n = 12) {
   paste(tail(lines, n), collapse = "\n")
 }
 
+#' Shell filter that keeps step logs readable
+#'
+#' GRASSMIND3 reports some numeric checks (e.g. "Error (mortality): relocated nitrogen ...")
+#' on every affected day and plant, which can add tens of thousands of identical lines per run.
+#' Each distinct line is written at most `max_repeats` times, runs of blank lines are squeezed,
+#' and a summary of suppressed repeats is appended when the step ends. Lines are flushed as they
+#' arrive so the log stays live.
+#' @export
+log_dedupe_filter <- function(max_repeats = 3L) {
+  program <- paste0(
+    "$0 == \"\" { if (!blank) print; blank = 1; fflush(); next } ",
+    "{ n = ++seen[$0]; ",
+    "if (n <= ", max_repeats, ") { print; blank = 0; fflush() } ",
+    "else if (n == ", max_repeats + 1L, ") order[++k] = $0 } ",
+    "END { for (i = 1; i <= k; i++) ",
+    "printf \"[repeated %d more times] %s\\n\", seen[order[i]] - ", max_repeats, ", order[i] }"
+  )
+  paste("awk", shQuote(program))
+}
+
 #' @export
 run_native_step <- function(
     title,
@@ -146,7 +218,9 @@ run_native_step <- function(
     file = log_file,
     append = TRUE
   )
-  command <- paste(command, ">>", shQuote(log_file), "2>&1")
+  command <- paste0(
+    "set -o pipefail; { ", command, "\n} 2>&1 | ", log_dedupe_filter(), " >> ", shQuote(log_file)
+  )
   status <- system2("env", c(shQuote(native_env), "bash", "-c", shQuote(command)))
 
   if (!identical(status, 0L)) {
@@ -216,6 +290,7 @@ run_native_grassland_pipeline <- function(
     "import sys; sys.path.insert(0, ",
     shQuote(Sys.getenv("UC_GRASSLAND_HELPER_DIR", file.path(getwd(), "docker", "grassland"))),
     "); from grassland_cache import install_cache; install_cache(); ",
+    "from grassland_weather import install_weather_source; install_weather_source(); ",
     "from ucgrassland import prep_grassland_model_input_data; ",
     "prep_grassland_model_input_data([{'lat': ",
     native_context$lat_formatted,
@@ -228,7 +303,10 @@ run_native_grassland_pipeline <- function(
     ")"
   )
 
-  prepared <- find_prepared_inputs(data_path, lat, lon, start_year, end_year)
+  prepared <- find_prepared_inputs(
+    data_path, lat, lon, start_year, end_year,
+    staging_dir = file.path(native_context$work_root, "prepared-inputs")
+  )
   input_title <- "Preparing grassland input data..."
   input_command <- paste("python -c", shQuote(python_input_code))
   input_detail <- "Downloading and preparing land cover, weather, soil, and management data."
@@ -349,6 +427,18 @@ run_native_grassland_pipeline <- function(
     i18n = i18n,
     workdir = native_context$project_dir,
     failure_hint = "The model configuration could not be generated."
+  )
+
+  step_runner(
+    "Selecting management data...",
+    "Using the available management data source (German maps or European mowing data).",
+    management_selection_command(native_context),
+    native_env = native_env,
+    log_file = native_context$log_file,
+    waiter = waiter,
+    i18n = i18n,
+    workdir = native_context$project_dir,
+    failure_hint = "No management data file was prepared for this location."
   )
 
   step_runner(
