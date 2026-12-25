@@ -4,6 +4,12 @@ box::use(
 
 box::use(
   .. / waiter[update_waiter_status],
+  . / model_setup[
+    check_replicates_command,
+    model_options_command,
+    soil_layer_width_command,
+    stage_scenario_command,
+  ],
   . / prepared_inputs[find_prepared_inputs, prepared_inputs_command, management_sources],
 )
 
@@ -16,9 +22,9 @@ box::use(
 #' entry exists.
 #' @export
 management_selection_command <- function(native_context) {
-  location <- paste0("lat", native_context$lat_formatted, "_lon", native_context$lon_formatted)
+  location <- native_context$location
   period <- paste0(native_context$first_year, "-01-01_", native_context$last_year, "-12-31")
-  management_dir <- file.path("..", "..", "scenarios", location, location, "management")
+  management_dir <- file.path("..", "..", "scenarios", location, "management")
   config <- shQuote(native_context$config_file)
   config_tmp <- shQuote(paste0(native_context$config_file, ".tmp"))
   awk_program <- paste(
@@ -40,7 +46,7 @@ management_selection_command <- function(native_context) {
       paste0("file=", file_stem, "\"${source}.txt\""),
       "if [ -f \"$dir/$file\" ]; then",
       paste0(
-        "if awk -v value=\"$dir/$file\" ", shQuote(awk_program), " ", config,
+        "if awk -v value=\"$file\" ", shQuote(awk_program), " ", config,
         " > ", config_tmp, "; then"
       ),
       paste0("mv ", config_tmp, " ", config),
@@ -139,6 +145,7 @@ build_native_context <- function(
   list(
     lat_formatted = lat_formatted,
     lon_formatted = lon_formatted,
+    location = paste0("lat", lat_formatted, "_lon", lon_formatted),
     first_year = first_year,
     last_year = last_year,
     output_dir = output_dir,
@@ -176,6 +183,7 @@ command_output_tail <- function(log_file, n = 12) {
 #'
 #' GRASSMIND3 reports some numeric checks (e.g. "Error (mortality): relocated nitrogen ...")
 #' on every affected day and plant, which can add tens of thousands of identical lines per run.
+#' "Plant: rootDepth (...) exceeds ..." warnings differ only in their numbers and count as one line.
 #' Each distinct line is written at most `max_repeats` times, runs of blank lines are squeezed,
 #' and a summary of suppressed repeats is appended when the step ends. Lines are flushed as they
 #' arrive so the log stays live.
@@ -183,9 +191,10 @@ command_output_tail <- function(log_file, n = 12) {
 log_dedupe_filter <- function(max_repeats = 3L) {
   program <- paste0(
     "$0 == \"\" { if (!blank) print; blank = 1; fflush(); next } ",
-    "{ n = ++seen[$0]; ",
+    "{ key = $0; if (key ~ /^Plant: rootDepth /) gsub(/[0-9]+([.][0-9]+)?/, \"N\", key); ",
+    "n = ++seen[key]; ",
     "if (n <= ", max_repeats, ") { print; blank = 0; fflush() } ",
-    "else if (n == ", max_repeats + 1L, ") order[++k] = $0 } ",
+    "else if (n == ", max_repeats + 1L, ") order[++k] = key } ",
     "END { for (i = 1; i <= k; i++) ",
     "printf \"[repeated %d more times] %s\\n\", seen[order[i]] - ", max_repeats, ", order[i] }"
   )
@@ -351,25 +360,10 @@ run_native_grassland_pipeline <- function(
   step_runner(
     "Staging model scenarios...",
     "Moving generated input data into the grassland model scenario layout.",
-    paste0(
-      "mkdir -p ",
-      shQuote(file.path("scenarios", paste0("lat", native_context$lat_formatted, "_lon", native_context$lon_formatted))),
-      " && cp -r ",
-      shQuote(paste0(
-        "scenarios/grasslandModelInputFiles/lat",
-        native_context$lat_formatted,
-        "_lon",
-        native_context$lon_formatted
-      )),
-      " ",
-      shQuote(paste0(
-        "scenarios/lat",
-        native_context$lat_formatted,
-        "_lon",
-        native_context$lon_formatted,
-        "/"
-      )),
-      " && rm -rf scenarios/grasslandModelInputFiles"
+    paste(
+      stage_scenario_command(native_context$location),
+      soil_layer_width_command(native_context$location),
+      sep = " && "
     ),
     native_env = native_env,
     log_file = native_context$log_file,
@@ -419,7 +413,8 @@ run_native_grassland_pipeline <- function(
       shQuote(native_context$lon_formatted),
       shQuote(native_context$first_year),
       shQuote(native_context$last_year),
-      shQuote(native_env_value(deimsid))
+      shQuote(native_env_value(deimsid)),
+      "&&", model_options_command(native_context$config_file)
     ),
     native_env = native_env,
     log_file = native_context$log_file,
@@ -465,7 +460,8 @@ run_native_grassland_pipeline <- function(
       shQuote(native_context$lat_formatted),
       shQuote(native_context$lon_formatted),
       shQuote(native_context$first_year),
-      shQuote(native_context$last_year)
+      shQuote(native_context$last_year),
+      "&& {", check_replicates_command(native_context$last_year), "; }"
     ),
     native_env = native_env,
     log_file = native_context$log_file,
@@ -507,20 +503,8 @@ run_native_grassland_pipeline <- function(
         "/"
       )),
       " 2>/dev/null || true); cp -r ",
-      shQuote(paste0(
-        file.path(
-          native_context$model_work_dir,
-          "scenarios",
-          paste0(
-            "lat",
-            native_context$lat_formatted,
-            "_lon",
-            native_context$lon_formatted
-          )
-        ),
-        "/"
-      )),
-      "* ",
+      shQuote(file.path(native_context$model_work_dir, "scenarios", native_context$location)),
+      " ",
       shQuote(file.path(native_context$output_dir, "scenarios", "/")),
       "; (cp -r ",
       shQuote(paste0(file.path(native_context$model_work_dir, "parameters"), "/")),

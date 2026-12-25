@@ -125,7 +125,8 @@ read_soil_data_table <- function(file_path) {
     show_col_types = FALSE,
     id = NULL,
   )
-  return(dt)
+  # Constant layer width, needed by the model only; the table shows the soil properties.
+  dt[names(dt) != "LayerWidth[cm]"]
 }
 
 #'@export

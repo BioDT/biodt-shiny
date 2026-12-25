@@ -105,11 +105,15 @@ test_that("native grassland pipeline builds the expected step sequence", {
   expect_true("CDSAPI_KEY=fake-cds-key" %in% captured$steps[[1]]$native_env)
   expect_match(captured$steps[[2]]$command, "prep_grassland_model_input_data")
   expect_match(captured$steps[[2]]$command, "install_weather_source()", fixed = TRUE)
+  expect_match(captured$steps[[3]]$command, "LayerWidth[cm]", fixed = TRUE)
   expect_match(captured$steps[[5]]$command, "modifyConfig.py")
+  expect_match(captured$steps[[5]]$command, "key=pftOutputFile -v value=true", fixed = TRUE)
+  expect_match(captured$steps[[5]]$command, "key=stochasticSimulation -v value=true", fixed = TRUE)
   expect_match(captured$steps[[6]]$command, "managementFile", fixed = TRUE)
   expect_equal(captured$steps[[6]]$workdir, context$project_dir)
   expect_match(captured$steps[[7]]$command, "runSimulation.sh")
   expect_match(captured$steps[[8]]$command, "runReplicatedSimulations.py")
+  expect_match(captured$steps[[8]]$command, "^2021-12-31", fixed = TRUE)
   expect_equal(captured$steps[[9]]$workdir, context$project_dir)
   expect_false(dir.exists(work_root))
 })
@@ -133,6 +137,32 @@ test_that("step logs keep at most three copies of a repeated line and summarise 
   expect_true("[repeated 497 more times] Error (mortality): repeated check" %in% lines)
   expect_true("done" %in% lines)
   expect_true(length(lines) < 20L)
+})
+
+test_that("root depth warnings that differ only in their numbers are logged as one line", {
+  log_file <- tempfile("grassland-log.")
+  on.exit(unlink(log_file), add = TRUE)
+  quiet_waiter <- list(update = function(...) invisible(NULL))
+  identity_i18n <- list(translate = function(value) value)
+  noisy <- paste(
+    "for i in $(seq 1 50); do",
+    "echo \"Plant: rootDepth (2$i.5) exceeds parameter.soilDepth (200.0). Capping to maximum.\";",
+    "echo \"day $i\"; done"
+  )
+
+  run_native_step(
+    "Noisy model", "detail", noisy, character(), log_file, quiet_waiter, identity_i18n
+  )
+
+  lines <- readLines(log_file)
+  expect_equal(sum(grepl("^Plant: rootDepth", lines)), 3L)
+  expect_true(
+    paste(
+      "[repeated 47 more times] Plant: rootDepth (N) exceeds parameter.soilDepth (N).",
+      "Capping to maximum."
+    ) %in% lines
+  )
+  expect_equal(sum(grepl("^day ", lines)), 50L)
 })
 
 test_that("a failing step still fails when its output is filtered", {
@@ -159,7 +189,7 @@ management_fixture <- function(sources) {
     work_root = tempfile("grassland-work.")
   )
   location <- "lat51.391900_lon11.878700"
-  management_dir <- file.path(context$model_work_dir, "scenarios", location, location, "management")
+  management_dir <- file.path(context$model_work_dir, "scenarios", location, "management")
   dir.create(management_dir, recursive = TRUE)
   dir.create(context$project_dir, recursive = TRUE)
   for (source in sources) {
@@ -171,8 +201,7 @@ management_fixture <- function(sources) {
     c(
       "weatherFile\tweather.txt",
       paste0(
-        "managementFile\t../../scenarios/", location, "/", location,
-        "/management/", location, "__2023-01-01_2024-12-31__management__GER_Schwieder.txt"
+        "managementFile\t", location, "__2023-01-01_2024-12-31__management__GER_Schwieder.txt"
       ),
       "plantTraitsFile\tBioDT-generic/plant_traits__generic_v1.txt"
     ),
@@ -199,7 +228,8 @@ test_that("management selection falls back to European mowing data outside Germa
 
   config <- run_management_selection(context)
 
-  expect_true(any(grepl("^managementFile\t.*__management__EUR_hda_mowing[.]txt$", config)))
+  # The model looks the file up in scenarios/<location>/management itself: no path here
+  expect_true(any(grepl("^managementFile\t[^/]*__management__EUR_hda_mowing[.]txt$", config)))
   expect_true("weatherFile\tweather.txt" %in% config)
   expect_true("plantTraitsFile\tBioDT-generic/plant_traits__generic_v1.txt" %in% config)
   expect_true(any(grepl("Management data source: EUR_hda_mowing", readLines(context$log_file))))

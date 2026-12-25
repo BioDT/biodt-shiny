@@ -9,7 +9,7 @@ services:
         UC_GRASSLAND_REPO: https://github.com/BioDT/uc-grassland.git
         UC_GRASSLAND_REF: main
         UC_GRASSLAND_MODEL_REPO: https://github.com/BioDT/uc-grassland-model.git
-        UC_GRASSLAND_MODEL_REF: unix
+        UC_GRASSLAND_MODEL_REF: c99a085f32f453cf2002850eda61d8412e208720
     image: biodt/shiny-app:local
     ports:
       - "7860:7860"
