@@ -10,7 +10,10 @@ FROM ${BASE_IMAGE} AS grassland-build
 ARG UC_GRASSLAND_REPO=https://github.com/BioDT/uc-grassland.git
 ARG UC_GRASSLAND_REF=main
 ARG UC_GRASSLAND_MODEL_REPO=https://github.com/BioDT/uc-grassland-model.git
-ARG UC_GRASSLAND_MODEL_REF=unix
+# Branch, tag or commit. Pinned, because the app depends on the model's input layout and
+# configuration keys (app/logic/grassland/model_setup.R); check those when updating it.
+# c99a085 is main as of 2026-12-22 (v0.2 plus fixes).
+ARG UC_GRASSLAND_MODEL_REF=c99a085f32f453cf2002850eda61d8412e208720
 # copernicus weather package with the fast ERA5-Land time-series source
 # (BioDT/general-copernicus-weather-data#5); switch to "main" once that PR is merged.
 ARG UC_COPERNICUS_REPO=https://github.com/BioDT/general-copernicus-weather-data.git
@@ -36,8 +39,12 @@ RUN apt-get update -qy && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-RUN git clone --depth 1 --branch "${UC_GRASSLAND_MODEL_REF}" "${UC_GRASSLAND_MODEL_REPO}" "${UC_GRASSLAND_MODEL_DIR}" && \
-    cmake -S "${UC_GRASSLAND_MODEL_DIR}" -B "${UC_GRASSLAND_MODEL_DIR}/build" && \
+# The model's CMakeLists.txt sets no build type; without Release it is compiled unoptimised,
+# which is several times slower for the same output.
+RUN git init -q "${UC_GRASSLAND_MODEL_DIR}" && \
+    git -C "${UC_GRASSLAND_MODEL_DIR}" fetch -q --depth 1 "${UC_GRASSLAND_MODEL_REPO}" "${UC_GRASSLAND_MODEL_REF}" && \
+    git -C "${UC_GRASSLAND_MODEL_DIR}" checkout -q FETCH_HEAD && \
+    cmake -S "${UC_GRASSLAND_MODEL_DIR}" -B "${UC_GRASSLAND_MODEL_DIR}/build" -DCMAKE_BUILD_TYPE=Release && \
     cmake --build "${UC_GRASSLAND_MODEL_DIR}/build" --target GRASSMIND3 --parallel "$(nproc)" && \
     rm -rf "${UC_GRASSLAND_MODEL_DIR}/.git"
 

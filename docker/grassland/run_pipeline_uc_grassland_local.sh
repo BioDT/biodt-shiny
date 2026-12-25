@@ -46,8 +46,29 @@ prep_grassland_model_input_data([{'lat': ${LAT_FORMATTED}, 'lon': ${LON_FORMATTE
 EOF
 
 cd "$MODEL_WORK_DIR"
-cp -r "scenarios/grasslandModelInputFiles/lat${LAT_FORMATTED}_lon${LON_FORMATTED}" "scenarios/lat${LAT_FORMATTED}_lon${LON_FORMATTED}"
+LOCATION="lat${LAT_FORMATTED}_lon${LON_FORMATTED}"
+# The model repository ships example scenarios for some sites; replace them.
+rm -rf "scenarios/${LOCATION}"
+mv "scenarios/grasslandModelInputFiles/${LOCATION}" "scenarios/${LOCATION}"
 rm -rf scenarios/grasslandModelInputFiles
+
+# Keep the steps below in line with app/logic/grassland/model_setup.R.
+# The model reads each layer's width from the soil file; ucgrassland does not write it yet.
+SOIL_FILE="scenarios/${LOCATION}/soil/${LOCATION}__2020__soil.txt"
+awk -v width=10 'BEGIN { FS = OFS = "\t" }
+  $1 == "Layer" { layers = 1; add = ($2 !~ /^LayerWidth/); if (add) $1 = $1 OFS "LayerWidth[cm]"; print; next }
+  layers && add && NF > 1 { $1 = $1 OFS width }
+  { print }
+  END { exit !layers }' "$SOIL_FILE" > soil.tmp
+mv soil.tmp "$SOIL_FILE"
+
+# Set a key in a model settings file; fails if the file has no such key.
+set_model_option() {
+  awk -v key="$2" -v value="$3" '$1 == key { print key "\t" value; found = 1; next }
+    { print }
+    END { if (!found) { print "No " key " entry in " FILENAME > "/dev/stderr"; exit 1 } }' "$1" > option.tmp
+  mv option.tmp "$1"
+}
 
 cd simulations
 mkdir -p "project_${LAT_FORMATTED}_${LON_FORMATTED}"
@@ -65,6 +86,8 @@ mv "${config_dir}/latLAT_lonLON__startYear-01-01_endYear-12-31__outputWritingDat
   "${config_dir}/lat${LAT_FORMATTED}_lon${LON_FORMATTED}__${startYear}-01-01_${endYear}-12-31__outputWritingDates.txt"
 
 python ../modifyConfig.py "$LAT_FORMATTED" "$LON_FORMATTED" "$startYear" "$endYear" "$DEIMS"
+set_model_option "${LOCATION}__${startYear}-01-01_${endYear}-12-31__configuration__generic_v1.txt" pftOutputFile true
+set_model_option "../../parameters/BioDT-generic/process_setup__generic_v1.txt" stochasticSimulation true
 
 cat > runSimulation.sh <<EOF
 #!/usr/bin/env bash
@@ -73,6 +96,18 @@ EOF
 chmod +x runSimulation.sh
 
 python ../runReplicatedSimulations.py "$LAT_FORMATTED" "$LON_FORMATTED" "$startYear" "$endYear"
+
+# The runner ignores the model's exit status, so check that every replicate finished.
+complete=0
+for f in output/*__outputPFT__*.txt; do
+  if tail -n 1 "$f" 2>/dev/null | grep -q "^${endYear}-12-31"; then
+    complete=$((complete + 1))
+  fi
+done
+if [ "$complete" -ne 11 ]; then
+  echo "Error: only ${complete} of 11 replicates completed" >&2
+  exit 1
+fi
 
 echo "Simulation completed successfully."
 

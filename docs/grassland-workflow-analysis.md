@@ -174,6 +174,18 @@ Inspect bundle contents without changing them:
 python3 tests/integration/grassland_input_inventory.py <prepared-location-folder>
 ```
 
+## Model version
+
+The findings above were measured with the model's `unix` branch (`ea57e5a`, October 2025). Since 25 December 2026 the app builds `main` pinned at `c99a085` (v0.2 plus later fixes); the pin is `UC_GRASSLAND_MODEL_REF` in the `Dockerfile`, `docker-compose.yml` and `.github/workflows/docker-build.yml`. Results differ from earlier runs because the model itself changed.
+
+[`model_setup.R`](../app/logic/grassland/model_setup.R) holds what this version needs from the app. Check these points when moving the pin:
+
+- Inputs live in `scenarios/<location>/{weather,soil,management}`, and the configuration holds bare file names.
+- Soil files have a `LayerWidth[cm]` column. Prepared inputs and `ucgrassland` do not write it, so the pipeline adds the 10 cm the older model assumed.
+- `pftOutputFile` is off in the model's template; the pipeline turns it on for the charts. Per-plant output stays off, which makes results much smaller.
+- `stochasticSimulation` is off in the generic process setup; the pipeline turns it on, because the eleven replicates differ only by random seed and would otherwise be identical.
+- The replica script still ignores failed runs, so the pipeline checks that all eleven PFT files reach the last simulated day.
+
 ## Source versions and references
 
 Image: `biodt/shiny-app:local`, ID `sha256:04a4bdbeac9d9550c948de7d43c6ffb5910f8b8d9fde9cab304550cd663b1611`.
