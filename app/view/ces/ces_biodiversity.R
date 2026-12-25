@@ -37,10 +37,8 @@ box::use(
     tileOptions
   ],
   DT[renderDT, DTOutput],
-  dplyr[mutate, select, arrange, left_join, desc],
-  terra[rast, crop, values, ext, as.polygons, app, ifel],
-  purrr[map_chr, pluck],
-  cli[hash_md5],
+  dplyr[mutate, select, arrange, inner_join, desc],
+  terra[ifel],
   utils[read.csv],
   bslib[card, nav_select, card_title, card_body],
   waiter[Waiter],
@@ -49,15 +47,13 @@ box::use(
 )
 
 box::use(
+  app / logic / ces / sdm_data[
+    load_hotspots,
+    load_sdm_index,
+    read_species_raster,
+    species_groups,
+  ],
   app / logic / translate_multiple_choices[translate_multiple_choices],
-)
-
-species_groups <- c(
-  "All biodiversity" = "all",
-  "Mammals" = "mammals",
-  "Birds" = "birds",
-  "Plants" = "plants",
-  "Insects" = "insects"
 )
 
 #' @export
@@ -128,8 +124,6 @@ ces_biodiversity_ui <- function(id, i18n) {
 #' @export
 ces_biodiversity_server <- function(id, ces_selected, i18n) {
   moduleServer(id, function(input, output, session) {
-    first_time <- reactiveVal(TRUE)
-
     msg <-
       waiter_text(message = tags$h3(i18n$t("Loading..."), style = "color: #414f2f;"))
 
@@ -157,14 +151,16 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
       )
     })
 
-    # Initialize species list as reactiveVal
+    # Species list and index of SDM (Species Distribution Model) files, loaded with the tab
     cairngorms_sp_list <- reactiveVal(NULL)
+    sdm_index <- reactiveVal(NULL)
 
     # Load the species list when CES tab is opened
     observeEvent(ces_selected(), {
       if (ces_selected() == "Biodiversity" && is.null(cairngorms_sp_list())) {
         if (file.exists(paste0(ces_path, "/cairngorms_sp_list.csv"))) {
           w$show()
+          sdm_index(load_sdm_index(ces_path))
           cairngorms_sp_list(read.csv(paste0(ces_path, "/cairngorms_sp_list.csv")))
           w$hide()
         } else {
@@ -178,113 +174,13 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
       }
     })
 
-    # List all SDM (Species Distribution Models) files and extract taxon IDs from filenames
-    all_sdm_files <- reactive({
-      if (!dir.exists(paste0(ces_path, "/sdms"))) {
-        return(character(0))
-      }
-      list.files(paste0(ces_path, "/sdms"), full.names = TRUE)
-    })
-
-    taxon_ids_from_file_names <- reactive({
-      if (!dir.exists(paste0(ces_path, "/sdms"))) {
-        return(character(0))
-      }
-      list.files(paste0(ces_path, "/sdms"), full.names = FALSE) |>
-        map_chr(~ gsub("prediction_(\\d+)_.*", "\\1", .x))
-    })
-
-    # Combine files and their corresponding taxon IDs into a data frame
-    files_and_ids <- reactive({
-      data.frame(files = all_sdm_files(), ids = taxon_ids_from_file_names())
-    })
-
-    # Reactive expression to filter selected species based on user input
-    selected_species <- reactive({
-      req(input$radio_group_select)
-      sp_list <- cairngorms_sp_list()
-      req(sp_list)
-      sp_list[sp_list[, input$radio_group_select] == TRUE, ]
-    })
-
-    # Reactive expression to get the bounding box from the map input
-    bounding_box <-
-      ext(c(-4.5, -2.5, 56, 57.5)) |>
-      as.polygons(crs = "+proj=longlat")
-
-    # Reactive expression to load and filter SDM rasters based on selected species
-    sdm_rasts <- reactive({
-      req(selected_species())
-      ids <- selected_species()$speciesKey
-      files_data <- files_and_ids()
-      sdm_files <- files_data$files[files_data$ids %in% ids]
-      if (length(sdm_files) == 0) {
-        return(NULL)
-      }
-      sdm_rasts <- rast(sdm_files)[[names(rast(sdm_files)) == "constrained"]]
-      names(sdm_rasts) <- files_data$ids[files_data$ids %in% ids]
-      sdm_rasts
-    })
-
-    # Reactive expression to load and filter gap rasters based on selected species
-    gap_rasts <- reactive({
-      req(selected_species())
-      ids <- selected_species()$speciesKey
-      files_data <- files_and_ids()
-      sdm_files <- files_data$files[files_data$ids %in% ids]
-      if (length(sdm_files) == 0) {
-        return(NULL)
-      }
-      gap_rasts <- rast(sdm_files)[[names(rast(sdm_files)) == "suitable_unrecorded"]]
-      names(gap_rasts) <- files_data$ids[files_data$ids %in% ids]
-      gap_rasts
-    })
-
-    # Reactive expression to compute the total SDM raster by averaging and filtering values
-    sdm_rast_total <- reactive({
-      req(sdm_rasts())
-
-      rast_out <- app(sdm_rasts(), mean)
-      rast_out <- ifel(rast_out < 0.1, NA, rast_out)
-
-      rast_out
-    })
-
-    # Reactive expression to arrange species based on the maximum priority of gap rasters
-    species_gap_arranged <- reactive({
-      req(input$radio_group_select, gap_rasts())
-      gap_rasts_used <- gap_rasts() |> crop(bounding_box)
-
-      out <- data.frame(speciesKey = as.integer(names(gap_rasts_used)))
-
-      out$max_priority <- rep(0, dim(gap_rasts_used)[3])
-      for (i in 1:(dim(gap_rasts_used)[3])) {
-        out$max_priority[i] <- mean(values(gap_rasts_used[[i]]), na.rm = TRUE)
-      }
-
-      out |> arrange(desc(max_priority))
-    })
-
-    # Reactive expression to arrange species based on the mean probability of SDM rasters and join additional data
+    # Species of the selected group that have an SDM, the most widespread in Scotland first
     species_arranged <- reactive({
-      req(input$radio_group_select, cairngorms_sp_list(), species_gap_arranged())
-      w$show()
-      sdm_rasts_used <- sdm_rasts() |> crop(bounding_box)
-
-      mean_prob_values <- rep(0, dim(sdm_rasts_used)[3])
-      for (i in 1:(dim(sdm_rasts_used)[3])) {
-        mean_prob_values[i] <- mean(values(sdm_rasts_used[[i]]), na.rm = TRUE)
-      }
-
-      out <- data.frame(
-        speciesKey = as.integer(names(sdm_rasts_used)),
-        mean_prob = mean_prob_values
-      ) |>
-        arrange(desc(mean_prob)) |>
-        left_join(cairngorms_sp_list(), by = "speciesKey") |>
-        left_join(species_gap_arranged(), by = "speciesKey")
-      w$hide()
-      out
+      req(input$radio_group_select, cairngorms_sp_list(), sdm_index())
+      sp_list <- cairngorms_sp_list()
+      sp_list[sp_list[[input$radio_group_select]] %in% TRUE, ] |>
+        inner_join(sdm_index(), by = "speciesKey") |>
+        arrange(desc(mean_prob), common_name)
     })
 
     # Render the initial leaflet map with layers and controls
@@ -297,7 +193,8 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
           group = "ESRI World Imagery"
         ) |>
         addProviderTiles(providers$OpenTopoMap, providerTileOptions(zIndex = 1000), group = "Open Topo Map") |>
-        setView(lng = -3.5616, lat = 57.0492, zoom = 9) |>
+        # The whole of Scotland, including Orkney and Shetland
+        setView(lng = -4.2, lat = 57.9, zoom = 6) |>
         addTiles(
           urlTemplate = "https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png?style=orange.marker&bin=hex",
           attribution = "GBIF",
@@ -312,33 +209,39 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
         hideGroup("Focal species")
     })
 
-    # Observe changes in the selected species group and update the map with the total SDM raster
+    # Show the hotspots of the selected species group, also when the tab is opened
     observeEvent(
-      input$radio_group_select,
-      ignoreInit = TRUE,
       {
-        req(input$radio_group_select)
+        input$radio_group_select
+        cairngorms_sp_list()
+      },
+      {
+        req(input$radio_group_select, cairngorms_sp_list())
         w$show()
+        on.exit(w$hide())
 
-        tryCatch(
-          {
-            sdm_total <- sdm_rast_total()
-            req(sdm_total)
-
-            leafletProxy(ns("sp_map")) |>
-              clearGroup("Biodiversity hotspots") |>
-              addRasterImage(
-                sdm_total,
-                group = "Biodiversity hotspots",
-                opacity = 0.6,
-                colors = "YlGnBu",
-                options = tileOptions(zIndex = 1000)
-              )
-          },
-          finally = {
-            w$hide()
-          }
-        )
+        map <- leafletProxy(ns("sp_map")) |>
+          clearGroup("Biodiversity hotspots") |>
+          clearGroup("Focal species") |>
+          showGroup("Biodiversity hotspots")
+        output$selected_species <- renderText("")
+        hotspots <- load_hotspots(ces_path, input$radio_group_select)
+        if (is.null(hotspots)) {
+          showNotification(
+            paste0(i18n$t("File missing: "), file.path(ces_path, "sdms_summary", "hotspots.tif")),
+            type = "error"
+          )
+        } else {
+          map |>
+            addRasterImage(
+              hotspots,
+              group = "Biodiversity hotspots",
+              project = FALSE,
+              opacity = 0.6,
+              colors = "YlGnBu",
+              options = tileOptions(zIndex = 1000)
+            )
+        }
       }
     )
 
@@ -347,16 +250,6 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
       {
         species_arranged() |>
           mutate(
-            likelihood = cut(
-              mean_prob,
-              breaks = c(0, 0.25, 0.5, 0.75, 1),
-              labels = c("Very unlikely", "Unlikely", "Likely", "Very likely")
-            ),
-            priority = cut(
-              max_priority,
-              breaks = c(0, 0.25, 0.5, 0.75, 1),
-              labels = c("Very low", "Low", "High", "Very high")
-            ),
             image_url = paste0("<img src='", image_url, "' height='60'></img>"),
             sci_name = paste0(
               "<a target='_blank' href='https://www.gbif.org/species/",
@@ -369,8 +262,6 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
           select(
             "Vernacular name" = common_name,
             "Scientific name" = sci_name,
-            # "Observation probability" = likelihood,
-            # "Recording priority" = priority,
             " " = image_url
           )
       },
@@ -393,8 +284,9 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
     observeEvent(input$sp_tbl_rows_selected, ignoreInit = TRUE, {
       req(input$sp_tbl_rows_selected)
       selected_species <- species_arranged()[input$sp_tbl_rows_selected, ]
-      sp_ids_selected <- selected_species$speciesKey
-      rast_to_add <- sdm_rasts()[[as.character(sp_ids_selected)]]
+      w$show()
+      on.exit(w$hide())
+      rast_to_add <- read_species_raster(selected_species$file, aggregate_by = 2L)
       rast_to_add <- ifel(rast_to_add < 0.1, NA, rast_to_add)
 
       leafletProxy(ns("sp_map")) |>
