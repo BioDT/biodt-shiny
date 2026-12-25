@@ -87,6 +87,7 @@ box::use(
       add_species,
       show_species
     ],
+  app / logic / ces / sdm_data[load_sdm_index, mean_species_raster],
   app / logic / waiter[waiter_text],
   app / logic / translate_multiple_choices[translate_multiple_choices],
 )
@@ -382,23 +383,10 @@ ces_rp_biodiversity_server <- function(id, ces_selected, i18n, language_change) 
           alpha = 0.8
         ))
 
-        species_files_list(
-          if (dir.exists(paste0(ces_path, "/sdms"))) {
-            list.files(paste0(ces_path, "/sdms"), full.names = TRUE)
-          } else {
-            character(0)
-          }
-        )
-
-        # Load SDM files list
-        species_ids_list(
-          if (dir.exists(paste0(ces_path, "/sdms"))) {
-            list.files(paste0(ces_path, "/sdms"), full.names = FALSE) |>
-              purrr::map_chr(~ gsub("prediction_(\\d+)_.*", "\\1", .x))
-          } else {
-            character(0)
-          }
-        )
+        # SDM files and the species they belong to
+        sdm_index <- load_sdm_index(ces_path)
+        species_files_list(sdm_index$file)
+        species_ids_list(sdm_index$speciesKey)
 
         # Load species list if file exists
         if (file.exists(paste0(ces_path, "/cairngorms_sp_list.csv"))) {
@@ -407,19 +395,6 @@ ces_rp_biodiversity_server <- function(id, ces_selected, i18n, language_change) 
           # Load key files
           key_files_list <- list(
             cairngorms_sp_list = read.csv(paste0(ces_path, "/cairngorms_sp_list.csv")),
-            files_and_ids = data.frame(
-              files = if (dir.exists(paste0(ces_path, "/sdms"))) {
-                list.files(paste0(ces_path, "/sdms"), full.names = TRUE)
-              } else {
-                character(0)
-              },
-              ids = if (dir.exists(paste0(ces_path, "/sdms"))) {
-                list.files(paste0(ces_path, "/sdms"), full.names = FALSE) |>
-                  purrr::map_chr(~ gsub("prediction_(\\d+)_.*", "\\1", .x))
-              } else {
-                character(0)
-              }
-            ),
             hard_rec = if (file.exists(paste0(ces_path, "/RP_maps/rec_hard_new.tif"))) {
               terra::rast(paste0(ces_path, "/RP_maps/rec_hard_new.tif"))
             } else {
@@ -599,37 +574,14 @@ ces_rp_biodiversity_server <- function(id, ces_selected, i18n, language_change) 
 
         clear_species(ns("combined_map_plot"))
 
-        rasters_to_merge <- list()
+        # The recreation potential maps only cover the Cairngorms; show the same area
+        merged_raster <- mean_species_raster(
+          species_files_list()[species_ids_list() %in% selected_species_ids],
+          within = key_files()$soft_rec,
+          threshold = input$species_occurrence_slider
+        )
 
-        for (id in selected_species_ids) {
-          file_path <- species_files_list()[species_ids_list() == id]
-
-          if (file.exists(file_path)) {
-            rast_to_add <- terra::rast(file_path)[[1]]
-            rast_to_add_vals <- terra::values(rast_to_add)
-            rast_to_add_filtered <- ifelse(
-              rast_to_add_vals >= input$species_occurrence_slider,
-              rast_to_add_vals,
-              NA
-            )
-            terra::values(rast_to_add) <- rast_to_add_filtered
-
-            rasters_to_merge <- c(rasters_to_merge, list(rast_to_add))
-          } else {
-            warning(paste("File not found for species ID:", id))
-          }
-        }
-
-        if (length(rasters_to_merge) > 0) {
-          if (length(rasters_to_merge) == 1) {
-            merged_raster <- rasters_to_merge[[1]]
-          } else {
-            rasters_stack <- terra::rast(rasters_to_merge)
-            merged_raster <- terra::app(rasters_stack, fun = mean, na.rm = TRUE)
-          }
-
-          # Set zero values to NA to prevent black squares
-          merged_raster[merged_raster == 0] <- NA
+        if (!is.null(merged_raster)) {
           focal_species_merged_raster(merged_raster)
 
           species_added(TRUE)

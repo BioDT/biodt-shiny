@@ -9,6 +9,7 @@ box::use(
     hideGroup,
     showGroup,
     addRasterImage,
+    removeControl,
     addLayersControl,
     layersControlOptions,
     clearGroup,
@@ -46,7 +47,12 @@ addBaseLayers <- function(map, base_layers) {
   return(map)
 }
 
-setup_map <- function(pal = NULL, button_container_id = "button_container", ns = NULL) {
+setup_map <- function(
+  pal = NULL,
+  button_container_id = "button_container",
+  ns = NULL,
+  legend_title = "Recreation Potential"
+) {
   base_layers <- get_base_layers()
 
   # Create the base map
@@ -59,7 +65,7 @@ setup_map <- function(pal = NULL, button_container_id = "button_container", ns =
   if (!is.null(pal)) {
     map <- map |>
       addLegend(
-        title = "Values",
+        title = legend_title,
         position = "bottomleft",
         values = c(0, 1),
         pal = pal
@@ -232,6 +238,38 @@ setup_map <- function(pal = NULL, button_container_id = "button_container", ns =
   return(map)
 }
 
+
+species_group <- "Species Occurrence"
+
+#' Show the occurrence of species on top of the recreation layers
+#'
+#' @param proxy A leaflet proxy of the map.
+#' @param species One-layer raster, or `NULL` to remove the species layer and its legend.
+#' @param pal Colour function for probabilities from 0 to 1.
+#' @param title Legend title.
+update_species_layer <- function(proxy, species, pal, title) {
+  proxy <- proxy |>
+    clearGroup(species_group) |>
+    removeControl("species_legend")
+  if (is.null(species)) {
+    return(proxy)
+  }
+  proxy |>
+    addRasterImage(
+      species,
+      colors = pal,
+      opacity = 0.6,
+      group = species_group,
+      options = list(zIndex = 500)
+    ) |>
+    addLegend(
+      layerId = "species_legend",
+      title = title,
+      position = "bottomleft",
+      values = c(0, 1),
+      pal = pal
+    )
+}
 
 ##' Add raster overlay layers and a native layers control
 ##'

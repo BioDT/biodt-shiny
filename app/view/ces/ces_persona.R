@@ -36,7 +36,9 @@ box::use(
     modalButton,
     downloadHandler,
     fileInput,
-    updateRadioButtons
+    updateRadioButtons,
+    debounce,
+    isolate
   ],
   bslib[card, nav_select, card_title, card_body],
   leaflet[
@@ -81,7 +83,10 @@ box::use(
     virtualSelectInput,
     sliderTextInput,
     awesomeCheckbox,
-    sendSweetAlert
+    sendSweetAlert,
+    pickerInput,
+    updatePickerInput,
+    pickerOptions
   ],
   shiny.i18n[update_lang],
   config,
@@ -91,9 +96,18 @@ box::use(
 )
 
 box::use(
+  app /
+    logic /
+    ces /
+    sdm_data[
+      load_sdm_index,
+      mean_species_raster,
+      species_choices,
+      species_groups
+    ],
   app / logic / waiter[waiter_text],
   app / logic / translate_multiple_choices[translate_multiple_choices],
-  app / logic / ces / ces_persona_map[setup_map, update_map],
+  app / logic / ces / ces_persona_map[setup_map, update_map, update_species_layer],
   app / logic / ces / ces_persona_sliders[make_sliders],
   app /
     logic /
@@ -116,6 +130,10 @@ box::use(
   app / logic / ces / ces_persona_bbox[check_valid_bbox],
   app / logic / ces / ces_persona[check_valid_persona, save_persona],
 )
+
+# Shown in the species panel and in the instructions; a key in translations.json
+species_help <-
+  "Draw a rectangle on the map, then choose species to see where they are likely to occur in it."
 
 # UI function
 ces_persona_ui <- function(id, i18n) {
@@ -157,6 +175,12 @@ ces_persona_ui <- function(id, i18n) {
                 HTML('<i class="fa-solid fa-person-hiking"></i>'),
                 class = "toggle-button",
                 title = i18n$t("Hiker Settings")
+              ),
+              actionButton(
+                ns("toggleSpecies"),
+                HTML('<i class="fa-solid fa-paw"></i>'),
+                class = "toggle-button",
+                title = i18n$t("Species Occurrence")
               ),
               actionButton(
                 ns("toggleMaps"),
@@ -203,6 +227,48 @@ ces_persona_ui <- function(id, i18n) {
                   nav_panel("Natural Features", make_sliders("FIPS_N", ns)),
                   nav_panel("Infrastructure", make_sliders("FIPS_I", ns)),
                   nav_panel("Water", make_sliders("Water", ns))
+                )
+              ),
+              # species content
+              tags$div(
+                id = ns("speciesSidebar"),
+                class = "d-none",
+                tags$h4(i18n$t("Species Occurrence"), class = "mt-3"),
+                tags$p(i18n$t(species_help)),
+                pickerInput(
+                  ns("species_group_selector"),
+                  i18n$t("Select species group:"),
+                  choices = species_groups,
+                  selected = NULL,
+                  multiple = TRUE,
+                  options = pickerOptions(maxOptions = 1)
+                ),
+                pickerInput(
+                  ns("species_selector"),
+                  i18n$t("Select species:"),
+                  choices = NULL,
+                  selected = NULL,
+                  multiple = TRUE,
+                  options = pickerOptions(
+                    liveSearch = TRUE,
+                    size = 5,
+                    dropdownAlignRight = FALSE
+                  )
+                ),
+                tags$div(
+                  class = "custom-slider",
+                  sliderTextInput(
+                    inputId = ns("species_occurrence_slider"),
+                    label = i18n$t("Filter Species Occurrence:"),
+                    choices = seq(0, 1, by = 0.1),
+                    selected = 0.5,
+                    grid = FALSE
+                  )
+                ),
+                checkboxInput(
+                  inputId = ns("species_occurence"),
+                  label = i18n$t("Show Species Occurence"),
+                  value = TRUE
                 )
               ),
               # map content
@@ -328,6 +394,11 @@ ces_persona_ui <- function(id, i18n) {
                     )
                   ),
                   tags$p(
+                    tags$strong(i18n$t("Species Occurrence")),
+                    HTML(' (<i class="fa-solid fa-paw"></i>): '),
+                    i18n$t(species_help)
+                  ),
+                  tags$p(
                     class = "text-muted mt-3",
                     tags$em(
                       i18n$t(
@@ -342,6 +413,32 @@ ces_persona_ui <- function(id, i18n) {
         ),
       )
     )
+  )
+}
+
+# Script that shows one section of the sidebar, or closes the sidebar if it is already shown
+toggle_section_js <- function(ns, section) {
+  sprintf(
+    '
+    (function() {
+      var section = "%s";
+      var sections = ["sliders", "species", "maps", "info"];
+      var sidebar = document.getElementById("%s");
+      var buttons = document.getElementById("%s");
+      var open = window.activeSection_persona !== section;
+      sidebar.classList.toggle("active", open);
+      buttons.classList.toggle("moved-persona", open);
+      if (open) {
+        sections.forEach(function(name) {
+          var content = document.getElementById("%s" + name + "Sidebar");
+          content.classList.toggle("d-none", name !== section);
+          content.classList.toggle("d-block", name === section);
+        });
+      }
+      window.activeSection_persona = open ? section : null;
+    })();
+    ',
+    section, ns("sidebar_persona"), ns("button_container"), ns("")
   )
 }
 
@@ -363,6 +460,10 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
     df_persona <- reactiveVal()
     current_persona <- reactiveVal()
     computed_layers <- reactiveVal(NULL)
+    # Drawn area if it can be used for calculations, otherwise NULL
+    valid_area <- reactiveVal(NULL)
+    species_list <- reactiveVal(NULL)
+    sdm_index <- reactiveVal(NULL)
 
     # Reactive variable for displaying info to user
     userInfoText <- reactiveVal("")
@@ -380,122 +481,11 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
       color = "rgba(256,256,256,0.9)"
     )
 
-    # Logic for handling the Sliders button click
-    observeEvent(input$toggleSliders, {
-      runjs(
-        paste0(
-          '
-    var sidebar = document.getElementById("',
-          ns("sidebar_persona"),
-          '");
-    var buttonContainer = document.getElementById("',
-          ns("button_container"),
-          '");
-    var slidersContent = document.getElementById("',
-          ns("slidersSidebar"),
-          '");
-    var mapsContent = document.getElementById("',
-          ns("mapsSidebar"),
-          '");
-    var infoContent = document.getElementById("',
-          ns("infoSidebar"),
-          '");
-    
-    if (window.activeSection_persona === "sliders") {
-      sidebar.classList.remove("active");
-      buttonContainer.classList.remove("moved-persona");
-      window.activeSection_persona = null;
-    } else {
-      sidebar.classList.add("active");
-      buttonContainer.classList.add("moved-persona");
-      slidersContent.classList.remove("d-none");
-      slidersContent.classList.add("d-block");
-      mapsContent.classList.add("d-none");
-      infoContent.classList.add("d-none");
-      window.activeSection_persona = "sliders";
-    }
-  '
-        )
-      )
-    })
-
-    # Logic for handling the Maps button click
-    observeEvent(input$toggleMaps, {
-      runjs(
-        paste0(
-          '
-    var sidebar = document.getElementById("',
-          ns("sidebar_persona"),
-          '");
-    var buttonContainer = document.getElementById("',
-          ns("button_container"),
-          '");
-    var slidersContent = document.getElementById("',
-          ns("slidersSidebar"),
-          '");
-    var mapsContent = document.getElementById("',
-          ns("mapsSidebar"),
-          '");
-    var infoContent = document.getElementById("',
-          ns("infoSidebar"),
-          '");
-    
-    if (window.activeSection_persona === "maps") {
-      sidebar.classList.remove("active");
-      buttonContainer.classList.remove("moved-persona");
-      window.activeSection_persona = null;
-    } else {
-      sidebar.classList.add("active");
-      buttonContainer.classList.add("moved-persona");
-      slidersContent.classList.add("d-none");
-      mapsContent.classList.remove("d-none");
-      mapsContent.classList.add("d-block");
-      infoContent.classList.add("d-none");
-      window.activeSection_persona = "maps";
-    }
-  '
-        )
-      )
-    })
-
-    # Logic for handling the Info button click
-    observeEvent(input$toggleInfo, {
-      runjs(
-        paste0(
-          '
-    var sidebar = document.getElementById("',
-          ns("sidebar_persona"),
-          '");
-    var buttonContainer = document.getElementById("',
-          ns("button_container"),
-          '");
-    var slidersContent = document.getElementById("',
-          ns("slidersSidebar"),
-          '");
-    var mapsContent = document.getElementById("',
-          ns("mapsSidebar"),
-          '");
-    var infoContent = document.getElementById("',
-          ns("infoSidebar"),
-          '");
-    
-    if (window.activeSection_persona === "info") {
-      sidebar.classList.remove("active");
-      buttonContainer.classList.remove("moved-persona");
-      window.activeSection_persona = null;
-    } else {
-      sidebar.classList.add("active");
-      buttonContainer.classList.add("moved-persona");
-      slidersContent.classList.add("d-none");
-      mapsContent.classList.add("d-none");
-      infoContent.classList.remove("d-none");
-      infoContent.classList.add("d-block");
-      window.activeSection_persona = "info";
-    }
-  '
-        )
-      )
-    })
+    # Buttons opening the sidebar sections; a second click on the same button closes the sidebar
+    observeEvent(input$toggleSliders, runjs(toggle_section_js(ns, "sliders")))
+    observeEvent(input$toggleSpecies, runjs(toggle_section_js(ns, "species")))
+    observeEvent(input$toggleMaps, runjs(toggle_section_js(ns, "maps")))
+    observeEvent(input$toggleInfo, runjs(toggle_section_js(ns, "info")))
 
     # Logic for basic sidebar closing
     observeEvent(input$closeButton, {
@@ -550,6 +540,18 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
           df_persona()
         )
 
+        # Species for the species panel
+        species_list_file <- file.path(ces_path, "cairngorms_sp_list.csv")
+        if (file.exists(species_list_file)) {
+          species_list(read.csv(species_list_file))
+          sdm_index(load_sdm_index(ces_path))
+        } else {
+          showNotification(
+            paste0(i18n$t("File missing: "), species_list_file),
+            type = "error"
+          )
+        }
+
         # Update current persona selection
         tmp <- df_persona()[[2]]
         names(tmp) <- df_persona()[["index"]]
@@ -603,6 +605,9 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
           ns("toggleSliders"),
           "');
             App.fixTooltip('",
+          ns("toggleSpecies"),
+          "');
+            App.fixTooltip('",
           ns("toggleMaps"),
           "');
             App.fixTooltip('",
@@ -617,7 +622,9 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
     # Render the map in leaflet (only once)
     output$combined_map_plot <- renderLeaflet(
       {
-        setup_map(recreation_pal(), ns("button_container"), ns)
+        # Isolated: a change of language must not draw the map again, which would drop its layers
+        legend_title <- isolate(i18n$t("Recreation Potential"))
+        setup_map(recreation_pal(), ns("button_container"), ns, legend_title)
       }
     )
 
@@ -751,6 +758,7 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
 
       req(bbox())
       valid_bbox_check <- check_valid_bbox(bbox())
+      valid_area(if (is_error(valid_bbox_check$result)) NULL else bbox())
       if (is_error(valid_bbox_check$result)) {
         sendSweetAlert(
           session = session,
@@ -765,6 +773,74 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
         )
         return()
       }
+    })
+
+    # Translate the names of the species groups
+    observeEvent(language_change(), {
+      translate_multiple_choices(
+        session,
+        "picker",
+        input_id = "species_group_selector",
+        label = "Select species group:",
+        inline = FALSE,
+        i18n = i18n,
+        choices_type = "namedlist",
+        selected_choice = input$species_group_selector,
+        species_groups
+      )
+    })
+
+    # Offer the species of the selected group
+    observeEvent(
+      input$species_group_selector,
+      {
+        choices <- if (is.null(input$species_group_selector)) {
+          character(0)
+        } else {
+          req(species_list(), sdm_index())
+          species_choices(species_list(), sdm_index(), input$species_group_selector)
+        }
+        updatePickerInput(
+          session,
+          "species_selector",
+          choices = choices,
+          selected = if (length(choices)) choices[[1]]
+        )
+      },
+      ignoreNULL = FALSE,
+      ignoreInit = TRUE
+    )
+
+    # Species layer: independent of the recreation layers, so neither recomputes the other
+    species_settings <- reactive({
+      list(
+        area = valid_area(),
+        species = if (isTRUE(input$species_occurence)) input$species_selector,
+        threshold = as.numeric(input$species_occurrence_slider)
+      )
+    }) |>
+      debounce(300)
+
+    observeEvent(species_settings(), ignoreInit = TRUE, {
+      settings <- species_settings()
+      species_raster <- NULL
+      if (!is.null(settings$area) && length(settings$species) > 0) {
+        w$show()
+        on.exit(w$hide())
+        species_raster <- mean_species_raster(
+          sdm_index()$file[sdm_index()$speciesKey %in% settings$species],
+          within = terra::as.polygons(settings$area, crs = "EPSG:27700"),
+          threshold = settings$threshold
+        )
+        if (is.null(species_raster)) {
+          showNotification(
+            i18n$t("None of the selected species reaches this occurrence value in the area."),
+            type = "warning"
+          )
+        }
+      }
+      leafletProxy(ns("combined_map_plot")) |>
+        update_species_layer(species_raster, biodiversity_pal(), i18n$t("Species Occurrence"))
     })
 
     # Recompute raster when update button is clicked

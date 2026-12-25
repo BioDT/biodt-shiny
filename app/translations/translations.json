@@ -15078,6 +15078,40 @@
       "sl": "Model že teče.",
       "bg": "Моделът вече се изпълнява.",
       "el": "Το μοντέλο εκτελείται ήδη."
+    },
+    {
+      "en": "Draw a rectangle on the map, then choose species to see where they are likely to occur in it.",
+      "cz": "Nakreslete na mapě obdélník a poté vyberte druhy, abyste viděli, kde se v něm pravděpodobně vyskytují.",
+      "fi": "Piirrä kartalle suorakulmio ja valitse sitten lajit nähdäksesi, missä ne todennäköisesti esiintyvät sen sisällä.",
+      "it": "Disegna un rettangolo sulla mappa, poi scegli le specie per vedere dove è probabile che siano presenti al suo interno.",
+      "nl": "Teken een rechthoek op de kaart en kies vervolgens soorten om te zien waar ze daarbinnen waarschijnlijk voorkomen.",
+      "est": "Joonistage kaardile ristkülik ja valige seejärel liigid, et näha, kus need selles tõenäoliselt esinevad.",
+      "sv": "Rita en rektangel på kartan och välj sedan arter för att se var de sannolikt förekommer i den.",
+      "de": "Zeichnen Sie ein Rechteck auf der Karte und wählen Sie dann Arten aus, um zu sehen, wo sie darin wahrscheinlich vorkommen.",
+      "no": "Tegn et rektangel på kartet, og velg deretter arter for å se hvor de sannsynligvis forekommer i det.",
+      "da": "Tegn et rektangel på kortet, og vælg derefter arter for at se, hvor de sandsynligvis forekommer i det.",
+      "es": "Dibuje un rectángulo en el mapa y luego elija especies para ver dónde es probable que estén presentes dentro de él.",
+      "pt": "Desenhe um retângulo no mapa e depois escolha espécies para ver onde é provável que ocorram dentro dele.",
+      "sl": "Na zemljevidu narišite pravokotnik in nato izberite vrste, da vidite, kje v njem se verjetno pojavljajo.",
+      "bg": "Начертайте правоъгълник върху картата и след това изберете видове, за да видите къде в него е вероятно да се срещат.",
+      "el": "Σχεδιάστε ένα ορθογώνιο στον χάρτη και στη συνέχεια επιλέξτε είδη για να δείτε πού είναι πιθανό να εμφανίζονται μέσα σε αυτό."
+    },
+    {
+      "en": "None of the selected species reaches this occurrence value in the area.",
+      "cz": "Žádný z vybraných druhů v dané oblasti nedosahuje této hodnoty výskytu.",
+      "fi": "Mikään valituista lajeista ei saavuta tätä esiintymisarvoa alueella.",
+      "it": "Nessuna delle specie selezionate raggiunge questo valore di occorrenza nell'area.",
+      "nl": "Geen van de geselecteerde soorten bereikt deze voorkomenswaarde in het gebied.",
+      "est": "Ükski valitud liikidest ei saavuta alal seda esinemisväärtust.",
+      "sv": "Ingen av de valda arterna når detta förekomstvärde i området.",
+      "de": "Keine der ausgewählten Arten erreicht diesen Vorkommenswert im Gebiet.",
+      "no": "Ingen av de valgte artene når denne forekomstverdien i området.",
+      "da": "Ingen af de valgte arter når denne forekomstværdi i området.",
+      "es": "Ninguna de las especies seleccionadas alcanza este valor de ocurrencia en el área.",
+      "pt": "Nenhuma das espécies selecionadas atinge este valor de ocorrência na área.",
+      "sl": "Nobena od izbranih vrst na območju ne doseže te vrednosti pojavljanja.",
+      "bg": "Нито един от избраните видове не достига тази стойност на поява в района.",
+      "el": "Κανένα από τα επιλεγμένα είδη δεν φτάνει αυτή την τιμή εμφάνισης στην περιοχή."
     }
   ]
 }
