@@ -52,6 +52,7 @@ box::use(
     load_sdm_index,
     read_species_raster,
     species_groups,
+    species_name,
   ],
   app / logic / translate_multiple_choices[translate_multiple_choices],
   app / view / ces / ces_species_info[reliability_help, reliability_label, unrecorded_note],
@@ -341,7 +342,7 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
 
       output$selected_species <- renderText({
         paste0(
-          i18n$t("Species selected: "), selected_species$common_name, ". ",
+          i18n$t("Species selected: "), species_name(selected_species), ". ",
           i18n$t("Model reliability"), ": ", reliability_label(selected_species$auc, i18n)
         )
       })

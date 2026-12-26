@@ -78,6 +78,23 @@ test_that("SDM rasters are found in species folders and directly in sdms", {
   expect_equal(nrow(list_sdm_files(tempfile("missing"))), 0L)
 })
 
+test_that("a species modelled under a former name gets the key in the species list", {
+  ces_path <- tempfile("ces")
+  sdms <- file.path(ces_path, "sdms")
+  dir.create(sdms, recursive = TRUE)
+  on.exit(unlink(ces_path, recursive = TRUE), add = TRUE)
+
+  # Cerastium cerastoides is now Dichodon cerastoides
+  file.create(file.path(sdms, "prediction_6364299_scotland_2025-07-16.tif"))
+  files <- list_sdm_files(ces_path)
+  expect_equal(files$speciesKey, 5927687L)
+  expect_equal(files$file, "sdms/prediction_6364299_scotland_2025-07-16.tif")
+
+  # A raster under the current name takes precedence, so no species is listed twice
+  file.create(file.path(sdms, "prediction_5927687_scotland_2026-12-26.tif"))
+  expect_equal(sort(list_sdm_files(ces_path)$speciesKey), c(5927687L, 6364299L))
+})
+
 test_that("the index works without a prepared summary", {
   ces_path <- create_sdms()
   on.exit(unlink(ces_path, recursive = TRUE), add = TRUE)

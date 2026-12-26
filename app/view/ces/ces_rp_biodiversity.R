@@ -78,7 +78,9 @@ box::use(
       add_species,
       show_species
     ],
-  app / logic / ces / sdm_data[load_sdm_index, mean_species_raster],
+  app / logic / ces / sdm_data[
+    load_sdm_index, mean_species_raster, species_label, species_name,
+  ],
   app / logic / waiter[waiter_text],
   app / logic / translate_multiple_choices[translate_multiple_choices],
   app / view / ces / ces_species_info[species_layers, species_reliability, unrecorded_note],
@@ -512,7 +514,7 @@ ces_rp_biodiversity_server <- function(id, ces_selected, i18n, language_change) 
           ) |>
           filter(speciesKey %in% sdm_index()$speciesKey, in_group == TRUE)
 
-        species_choices(paste0(species_include_filtered$common_name, " (", species_include_filtered$sci_name, ")"))
+        species_choices(species_label(species_include_filtered))
       }
     )
 
@@ -555,9 +557,9 @@ ces_rp_biodiversity_server <- function(id, ces_selected, i18n, language_change) 
       req(sdm_index(), cairngorms_species_list_full())
       sci_names <- sub(".*\\(([^)]+)\\)", "\\1", input$species_selector)
       listed <- cairngorms_species_list_full()
-      listed <- listed[listed$sci_name %in% sci_names, c("speciesKey", "common_name")]
-      names(listed)[[2]] <- "name"
-      merge(listed, sdm_index(), by = "speciesKey")
+      listed <- listed[listed$sci_name %in% sci_names, ]
+      listed$name <- species_name(listed)
+      merge(listed[c("speciesKey", "name")], sdm_index(), by = "speciesKey")
     })
 
     output$species_reliability <- renderUI(species_reliability(selected_species(), i18n))
