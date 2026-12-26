@@ -23,7 +23,10 @@ box::use(
     htmlOutput,
     selectizeInput,
     tags,
-    reactiveVal
+    reactiveVal,
+    showNotification,
+    updateRadioButtons,
+    outputOptions
   ],
   bslib[card, nav_select, card_title, card_body],
   leaflet[
@@ -43,25 +46,13 @@ box::use(
     labelFormat,
     tileOptions
   ],
-  terra[
-    rast,
-    values,
-    crop,
-    app,
-    ifel,
-    ext,
-    as.polygons,
-    sprc,
-    merge,
-    mean
-  ],
   waiter[Waiter],
   dplyr[mutate, select, arrange, left_join, desc, filter, pull],
   purrr[map_chr],
   cli[hash_md5],
   utils[read.csv],
   stats[setNames],
-  shinyjs[useShinyjs, runjs, disabled],
+  shinyjs[useShinyjs, runjs],
   shinyWidgets[
     virtualSelectInput,
     pickerInput,
@@ -90,6 +81,7 @@ box::use(
   app / logic / ces / sdm_data[load_sdm_index, mean_species_raster],
   app / logic / waiter[waiter_text],
   app / logic / translate_multiple_choices[translate_multiple_choices],
+  app / view / ces / ces_species_info[species_layers, species_reliability, unrecorded_note],
 )
 
 # UI function
@@ -230,13 +222,7 @@ ces_rp_biodiversity_ui <- function(id, i18n) {
                   label = i18n$t("Apply filter"),
                   class = "btn-primary mb-3"
                 ),
-                disabled(
-                  checkboxInput(
-                    inputId = ns("species_occurence"),
-                    label = i18n$t("Show Species Occurence"),
-                    value = TRUE,
-                  )
-                ),
+                uiOutput(ns("species_reliability"))
               ),
               # map content
               tags$div(
@@ -253,6 +239,14 @@ ces_rp_biodiversity_ui <- function(id, i18n) {
                   ),
                   selected = "Open Street Map"
                 ),
+                tags$h4(i18n$t("Species layer"), class = "mt-3"),
+                radioButtons(
+                  inputId = ns("species_layer"),
+                  label = NULL,
+                  choices = species_layers,
+                  selected = "constrained"
+                ),
+                unrecorded_note(i18n),
                 tags$h4(i18n$t("Biodiversity Data"), class = "mt-3"),
                 checkboxInput(
                   inputId = ns("biodiversity"),
@@ -284,11 +278,7 @@ ces_rp_biodiversity_server <- function(id, ces_selected, i18n, language_change) 
     recreation_pal <- reactiveVal()
     layer_selected <- reactiveVal()
     biodiversity_data_selected <- reactiveVal(FALSE)
-    focal_species_merged_raster <- reactiveVal()
-    species_added <- reactiveVal(FALSE)
-    species_selected <- reactiveVal(FALSE)
-    species_files_list <- reactiveVal()
-    species_ids_list <- reactiveVal()
+    sdm_index <- reactiveVal()
     cairngorms_species_list_full <- reactiveVal()
     species_include <- reactiveVal()
     species_choices <- reactiveVal()
@@ -384,9 +374,7 @@ ces_rp_biodiversity_server <- function(id, ces_selected, i18n, language_change) 
         ))
 
         # SDM files and the species they belong to
-        sdm_index <- load_sdm_index(ces_path)
-        species_files_list(sdm_index$file)
-        species_ids_list(sdm_index$speciesKey)
+        sdm_index(load_sdm_index(ces_path))
 
         # Load species list if file exists
         if (file.exists(paste0(ces_path, "/cairngorms_sp_list.csv"))) {
@@ -522,7 +510,7 @@ ces_rp_biodiversity_server <- function(id, ces_selected, i18n, language_change) 
             in_group = (cairngorms_species_list_full() |>
               pull(input$species_group_selector))
           ) |>
-          filter(speciesKey %in% species_ids_list(), in_group == TRUE)
+          filter(speciesKey %in% sdm_index()$speciesKey, in_group == TRUE)
 
         species_choices(paste0(species_include_filtered$common_name, " (", species_include_filtered$sci_name, ")"))
       }
@@ -562,80 +550,64 @@ ces_rp_biodiversity_server <- function(id, ces_selected, i18n, language_change) 
       }
     )
 
+    # Selected species with their names and SDM
+    selected_species <- reactive({
+      req(sdm_index(), cairngorms_species_list_full())
+      sci_names <- sub(".*\\(([^)]+)\\)", "\\1", input$species_selector)
+      listed <- cairngorms_species_list_full()
+      listed <- listed[listed$sci_name %in% sci_names, c("speciesKey", "common_name")]
+      names(listed)[[2]] <- "name"
+      merge(listed, sdm_index(), by = "speciesKey")
+    })
+
+    output$species_reliability <- renderUI(species_reliability(selected_species(), i18n))
+    # Shiny does not notice when the sidebar opens, so it would never draw this
+    outputOptions(output, "species_reliability", suspendWhenHidden = FALSE)
+
+    # Translate the names of the species layers
+    observeEvent(language_change(), {
+      updateRadioButtons(
+        session,
+        "species_layer",
+        choices = stats::setNames(
+          species_layers, vapply(names(species_layers), i18n$t, "", USE.NAMES = FALSE)
+        ),
+        selected = input$species_layer
+      )
+    })
+
     # Helper function to update species layer
     updateSpeciesLayer <- function() {
-      if (is.null(input$species_selector) || length(input$species_selector) == 0) {
-        species_selected(FALSE)
-        clear_species(ns("combined_map_plot"))
-      } else {
-        selected_species <- sub(".*\\(([^)]+)\\)", "\\1", input$species_selector)
-        selected_species_ids <- filter(cairngorms_species_list_full(), sci_name %in% selected_species) |>
-          pull(speciesKey)
-
-        clear_species(ns("combined_map_plot"))
-
-        # The recreation potential maps only cover the Cairngorms; show the same area
-        merged_raster <- mean_species_raster(
-          species_files_list()[species_ids_list() %in% selected_species_ids],
-          within = key_files()$soft_rec,
-          threshold = input$species_occurrence_slider
+      clear_species(ns("combined_map_plot"))
+      if (input$species_layer == "none" || !nrow(selected_species())) {
+        return()
+      }
+      w$show()
+      on.exit(w$hide())
+      # The recreation potential maps only cover the Cairngorms; show the same area
+      species_raster <- mean_species_raster(
+        selected_species()$file,
+        within = key_files()$soft_rec,
+        threshold = input$species_occurrence_slider,
+        layer = input$species_layer
+      )
+      if (is.null(species_raster)) {
+        showNotification(
+          i18n$t("None of the selected species reaches this occurrence value in the area."),
+          type = "warning"
         )
-
-        if (!is.null(merged_raster)) {
-          focal_species_merged_raster(merged_raster)
-
-          species_added(TRUE)
-          species_selected(TRUE)
-          add_species(
-            ns("combined_map_plot"),
-            focal_species_merged_raster(),
-            biodiversity_pal
-          )
-        }
-
+      } else {
+        add_species(ns("combined_map_plot"), species_raster, biodiversity_pal)
         show_species(ns("combined_map_plot"))
       }
     }
 
-    # Observe event to update the map when the species selector changes
-    observeEvent(input$species_selector, {
-      w$show()
-      updateSpeciesLayer()
-      w$hide()
-    })
-
+    # Update the map when the selected species or the species layer changes
     observeEvent(
-      species_selected(),
-      {
-        if (species_selected() == TRUE) {
-          runjs(paste0(
-            '
-          let species_checkbox_element = document.getElementById("',
-            ns("species_occurence"),
-            '")
-          species_checkbox_element.disabled = false
-        '
-          ))
-        }
-        if (species_selected() == FALSE) {
-          runjs(paste0(
-            "
-          species_checkbox_element.disabled = true
-        "
-          ))
-        }
-      },
+      list(input$species_selector, input$species_layer),
+      updateSpeciesLayer(),
       ignoreInit = TRUE
     )
-
-    observeEvent(input$species_occurence, {
-      if (input$species_occurence == TRUE && species_selected() == TRUE) {
-        updateSpeciesLayer()
-      }
-      if (input$species_occurence == FALSE) {
-        clear_species(ns("combined_map_plot"))
-      }
-    })
 
     # Observe event for "Apply filters" button
     observeEvent(
@@ -692,12 +664,7 @@ ces_rp_biodiversity_server <- function(id, ces_selected, i18n, language_change) 
 
     observeEvent(
       input$apply_filter_species,
-      {
-        w$show()
-        updateSpeciesLayer()
-
-        w$hide()
-      },
+      updateSpeciesLayer(),
       ignoreNULL = FALSE,
       ignoreInit = TRUE
     )

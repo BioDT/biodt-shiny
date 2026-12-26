@@ -10,7 +10,6 @@ box::use(
     observe,
     observeEvent,
     radioButtons,
-    checkboxInput,
     p,
     textOutput,
     renderText,
@@ -38,7 +37,8 @@ box::use(
     fileInput,
     updateRadioButtons,
     debounce,
-    isolate
+    isolate,
+    outputOptions
   ],
   bslib[card, nav_select, card_title, card_body],
   leaflet[
@@ -106,6 +106,7 @@ box::use(
       species_groups
     ],
   app / logic / waiter[waiter_text],
+  app / view / ces / ces_species_info[species_layers, species_reliability, unrecorded_note],
   app / logic / translate_multiple_choices[translate_multiple_choices],
   app / logic / ces / ces_persona_map[setup_map, update_map, update_species_layer],
   app / logic / ces / ces_persona_sliders[make_sliders],
@@ -265,11 +266,7 @@ ces_persona_ui <- function(id, i18n) {
                     grid = FALSE
                   )
                 ),
-                checkboxInput(
-                  inputId = ns("species_occurence"),
-                  label = i18n$t("Show Species Occurence"),
-                  value = TRUE
-                )
+                uiOutput(ns("species_reliability"))
               ),
               # map content
               tags$div(
@@ -301,6 +298,14 @@ ces_persona_ui <- function(id, i18n) {
                   ),
                   selected = "none"
                 ),
+                tags$h4(i18n$t("Species layer"), class = "mt-3"),
+                radioButtons(
+                  inputId = ns("species_layer"),
+                  label = NULL,
+                  choices = species_layers,
+                  selected = "constrained"
+                ),
+                unrecorded_note(i18n),
                 tags$h5(i18n$t("Layer Opacity"), class = "mt-3"),
                 sliderTextInput(
                   inputId = ns("overlay_opacity"),
@@ -811,11 +816,34 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
       ignoreInit = TRUE
     )
 
+    # Translate the names of the species layers
+    observeEvent(language_change(), {
+      updateRadioButtons(
+        session,
+        "species_layer",
+        choices = stats::setNames(
+          species_layers, vapply(names(species_layers), i18n$t, "", USE.NAMES = FALSE)
+        ),
+        selected = input$species_layer
+      )
+    })
+
+    output$species_reliability <- renderUI({
+      req(species_list(), sdm_index())
+      selected <- sdm_index()[sdm_index()$speciesKey %in% input$species_selector, ]
+      listed <- match(selected$speciesKey, species_list()$speciesKey)
+      selected$name <- species_list()$common_name[listed]
+      species_reliability(selected, i18n)
+    })
+    # Shiny does not notice when the sidebar opens, so it would never draw this
+    outputOptions(output, "species_reliability", suspendWhenHidden = FALSE)
+
     # Species layer: independent of the recreation layers, so neither recomputes the other
     species_settings <- reactive({
       list(
         area = valid_area(),
-        species = if (isTRUE(input$species_occurence)) input$species_selector,
+        species = if (!identical(input$species_layer, "none")) input$species_selector,
+        layer = input$species_layer,
         threshold = as.numeric(input$species_occurrence_slider)
       )
     }) |>
@@ -830,7 +858,8 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
         species_raster <- mean_species_raster(
           sdm_index()$file[sdm_index()$speciesKey %in% settings$species],
           within = terra::as.polygons(settings$area, crs = "EPSG:27700"),
-          threshold = settings$threshold
+          threshold = settings$threshold,
+          layer = settings$layer
         )
         if (is.null(species_raster)) {
           showNotification(
@@ -839,8 +868,13 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
           )
         }
       }
+      legend_title <- if (identical(settings$layer, "suitable_unrecorded")) {
+        i18n$t("Suitable places without nearby records")
+      } else {
+        i18n$t("Species Occurrence")
+      }
       leafletProxy(ns("combined_map_plot")) |>
-        update_species_layer(species_raster, biodiversity_pal(), i18n$t("Species Occurrence"))
+        update_species_layer(species_raster, biodiversity_pal(), legend_title)
     })
 
     # Recompute raster when update button is clicked

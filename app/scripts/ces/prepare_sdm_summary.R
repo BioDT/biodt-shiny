@@ -22,6 +22,12 @@ cat("Prepared", nrow(index), "species in", file.path(ces_path, "sdms_summary"), 
 listed <- species_list[species_list$speciesKey %in% index$speciesKey, ]
 for (group in species_groups) cat(" ", group, sum(listed[[group]]), "species\n")
 
+unrated <- index$file[is.na(index$auc)]
+if (length(unrated)) {
+  cat("Without a readable RDS file, so their model accuracy is unknown:\n")
+  cat(paste0("  ", unrated, "\n"))
+}
+
 unlisted <- index$file[!index$speciesKey %in% species_list$speciesKey]
 if (length(unlisted)) {
   cat("Not in the species list, so not shown in the app:\n", paste0("  ", unlisted, "\n"))
