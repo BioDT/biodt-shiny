@@ -37,7 +37,7 @@ box::use(
     tileOptions
   ],
   DT[renderDT, DTOutput],
-  dplyr[mutate, select, arrange, inner_join, desc],
+  dplyr[mutate, select, arrange, inner_join, desc, rename_with],
   terra[ifel],
   utils[read.csv],
   bslib[card, nav_select, card_title, card_body],
@@ -54,6 +54,13 @@ box::use(
     species_groups,
   ],
   app / logic / translate_multiple_choices[translate_multiple_choices],
+  app / view / ces / ces_species_info[reliability_help, reliability_label, unrecorded_note],
+)
+
+# Groups in the map's layers control that show the selected species, and their raster layers
+species_map_groups <- c(
+  "Focal species" = "constrained",
+  "Suitable places without nearby records" = "suitable_unrecorded"
 )
 
 #' @export
@@ -99,7 +106,8 @@ ces_biodiversity_ui <- function(id, i18n) {
               "</span>",
               "</p>"
             ),
-            textOutput(ns("selected_species"))
+            textOutput(ns("selected_species")),
+            unrecorded_note(i18n)
           )
         )
       ),
@@ -113,6 +121,7 @@ ces_biodiversity_ui <- function(id, i18n) {
           card_body(
             min_height = "1200px",
             p(i18n$t("Click on a species in the species list to show its distribution on the map")),
+            p(i18n$t(reliability_help), class = "text-muted small"),
             DTOutput(ns("sp_tbl"), height = 1200)
           )
         )
@@ -202,11 +211,13 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
         ) |>
         addLayersControl(
           baseGroups = c("Open Street Map", "ESRI World Imagery", "Open Topo Map"),
-          overlayGroups = c("Biodiversity hotspots", "Biodiversity data", "Focal species"),
+          overlayGroups = c(
+            "Biodiversity hotspots", "Biodiversity data", names(species_map_groups)
+          ),
           options = layersControlOptions(collapsed = FALSE)
         ) |>
         hideGroup("Biodiversity data") |>
-        hideGroup("Focal species")
+        hideGroup(names(species_map_groups))
     })
 
     # Show the hotspots of the selected species group, also when the tab is opened
@@ -222,7 +233,7 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
 
         map <- leafletProxy(ns("sp_map")) |>
           clearGroup("Biodiversity hotspots") |>
-          clearGroup("Focal species") |>
+          clearGroup(names(species_map_groups)) |>
           showGroup("Biodiversity hotspots")
         output$selected_species <- renderText("")
         hotspots <- load_hotspots(ces_path, input$radio_group_select)
@@ -257,12 +268,24 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
               "'><i>",
               sci_name,
               "</i></a>"
+            ),
+            reliability = vapply(auc, reliability_label, "", i18n = i18n),
+            records = ifelse(
+              is.na(gbif_doi),
+              "–",
+              paste0("<a target='_blank' href='https://doi.org/", gbif_doi, "'>GBIF</a>")
             )
           ) |>
           select(
             "Vernacular name" = common_name,
             "Scientific name" = sci_name,
-            " " = image_url
+            " " = image_url,
+            reliability,
+            records
+          ) |>
+          rename_with(
+            ~ c(i18n$t("Model reliability"), i18n$t("Source records")),
+            c(reliability, records)
           )
       },
       escape = FALSE,
@@ -280,29 +303,47 @@ ces_biodiversity_server <- function(id, ces_selected, i18n) {
       )
     )
 
-    # Observe row selection in the species table and update the map with the selected species raster
-    observeEvent(input$sp_tbl_rows_selected, ignoreInit = TRUE, {
+    # Species map shown last, one of species_map_groups. The two maps use the same colours, so
+    # ticking one in the layers control replaces the other.
+    species_map <- reactiveVal("Focal species")
+    ticked_before <- reactiveVal(character(0))
+    observeEvent(input$sp_map_groups, {
+      ticked <- intersect(names(species_map_groups), input$sp_map_groups)
+      added <- setdiff(ticked, c(ticked_before(), species_map()))
+      ticked_before(ticked)
+      if (length(added)) species_map(added[[1]])
+    })
+
+    # Show the map of the species selected in the table, and again when the map type changes
+    observeEvent(list(input$sp_tbl_rows_selected, species_map()), ignoreInit = TRUE, {
       req(input$sp_tbl_rows_selected)
       selected_species <- species_arranged()[input$sp_tbl_rows_selected, ]
       w$show()
       on.exit(w$hide())
-      rast_to_add <- read_species_raster(selected_species$file, aggregate_by = 2L)
+      rast_to_add <- read_species_raster(
+        selected_species$file,
+        aggregate_by = 2L,
+        layer = species_map_groups[[species_map()]]
+      )
       rast_to_add <- ifel(rast_to_add < 0.1, NA, rast_to_add)
 
       leafletProxy(ns("sp_map")) |>
-        hideGroup("Biodiversity hotspots") |>
-        clearGroup("Focal species") |>
-        showGroup("Focal species") |>
+        hideGroup(c("Biodiversity hotspots", setdiff(names(species_map_groups), species_map()))) |>
+        clearGroup(names(species_map_groups)) |>
+        showGroup(species_map()) |>
         addRasterImage(
           rast_to_add,
-          group = "Focal species",
+          group = species_map(),
           colors = "YlGnBu",
           options = tileOptions(zIndex = 1000),
           opacity = 0.6
         )
 
       output$selected_species <- renderText({
-        paste0(i18n$t("Species selected: "), selected_species$common_name)
+        paste0(
+          i18n$t("Species selected: "), selected_species$common_name, ". ",
+          i18n$t("Model reliability"), ": ", reliability_label(selected_species$auc, i18n)
+        )
       })
     })
   })

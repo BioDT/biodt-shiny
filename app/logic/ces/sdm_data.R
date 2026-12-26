@@ -2,9 +2,11 @@
 #
 # <ces_path>/sdms holds one folder per species with prediction_<speciesKey>_*.tif: Scotland-wide
 # rasters of about 11 million cells with the layers "constrained" (probability of occurrence)
-# and "suitable_unrecorded". Averaging hundreds of them takes too long while a user waits, so
-# app/scripts/ces/prepare_sdm_summary.R does it once and stores the results in
-# <ces_path>/sdms_summary.
+# and "suitable_unrecorded" (suitability scaled down to zero within 5 km of known records).
+# The folder also holds the fitted models (prediction_<speciesKey>_*.RDS) and a report
+# (scotland_ODMAP_report.docx). Averaging hundreds of rasters and reading the models takes too
+# long while a user waits, so app/scripts/ces/prepare_sdm_summary.R does it once and stores the
+# results in <ces_path>/sdms_summary.
 
 box::use(
   parallel[mclapply],
@@ -47,15 +49,20 @@ list_sdm_files <- function(ces_path) {
 #'
 #' Reads the prepared index, which saves listing hundreds of folders on network storage, and
 #' lists the files itself when there is none.
-#' @return A data frame with `speciesKey`, `file` (absolute path) and `mean_prob`, the mean
-#'   probability of occurrence over Scotland (`NA` without a prepared index).
+#' @return A data frame with `speciesKey`, `file` (absolute path), `mean_prob` (mean probability
+#'   of occurrence over Scotland), `auc` (accuracy of the model, see [model_reliability()]) and
+#'   `gbif_doi` (DOI of the species records). Values that have not been prepared are `NA`.
 #' @export
 load_sdm_index <- function(ces_path) {
   index <- if (file.exists(species_index_file(ces_path))) {
     read.csv(species_index_file(ces_path))
   } else {
-    files <- list_sdm_files(ces_path)
-    cbind(files, mean_prob = rep(NA_real_, nrow(files)))
+    list_sdm_files(ces_path)
+  }
+  # Also covers an index prepared by an earlier version
+  unknown <- list(mean_prob = NA_real_, auc = NA_real_, gbif_doi = NA_character_)
+  for (column in setdiff(names(unknown), names(index))) {
+    index[[column]] <- rep(unknown[[column]], nrow(index))
   }
   index$file <- file.path(ces_path, index$file)
   index
@@ -72,14 +79,28 @@ load_hotspots <- function(ces_path, group) {
   if (group %in% names(hotspots)) hotspots[[group]] else NULL
 }
 
-#' Probability of occurrence of one species
+#' Reliability class of a species model
+#'
+#' @param auc Area under the ROC curve from cross-validation: how well the model tells places
+#'   with the species from places without it. 0.5 is no better than chance, 1 is perfect.
+#' @return "Low" below 0.7, "Fair" below 0.8, otherwise "Good"; `NA` for an unknown AUC. Graded
+#'   on two decimals, as shown to users, so that 0.697 is not shown as "0.70 (Low)".
+#' @export
+model_reliability <- function(auc) {
+  auc <- round(auc, 2)
+  as.character(cut(auc, c(-Inf, 0.7, 0.8, Inf), c("Low", "Fair", "Good"), right = FALSE))
+}
+
+#' Map of one species
 #'
 #' @param within Optional raster; the result is cropped to the area it covers.
 #' @param aggregate_by Number of cells to average in each direction, to keep maps of the whole
 #'   of Scotland small enough for the browser.
+#' @param layer "constrained" for the probability of occurrence, or "suitable_unrecorded" for
+#'   suitable places away from known records.
 #' @export
-read_species_raster <- function(file, within = NULL, aggregate_by = 1L) {
-  species <- terra$rast(file)[["constrained"]]
+read_species_raster <- function(file, within = NULL, aggregate_by = 1L, layer = "constrained") {
+  species <- terra$rast(file)[[layer]]
   if (!is.null(within)) {
     area <- terra$as.polygons(terra$ext(within), crs = terra$crs(within))
     species <- terra$crop(species, terra$project(area, terra$crs(species)), snap = "out")
@@ -95,9 +116,10 @@ read_species_raster <- function(file, within = NULL, aggregate_by = 1L) {
 #' Cells where a species stays below `threshold` do not count towards its part of the mean.
 #' @param files SDM rasters of the species. Missing files are skipped with a warning.
 #' @param within Raster or polygon; the result is cropped to the area it covers.
+#' @param layer See [read_species_raster()].
 #' @return A one-layer raster, or `NULL` when no species reaches the threshold in the area.
 #' @export
-mean_species_raster <- function(files, within = NULL, threshold = 0) {
+mean_species_raster <- function(files, within = NULL, threshold = 0, layer = "constrained") {
   available <- file.exists(files)
   if (!all(available)) {
     warning("SDM files not found: ", paste(files[!available], collapse = ", "))
@@ -105,7 +127,9 @@ mean_species_raster <- function(files, within = NULL, threshold = 0) {
   if (!any(available)) {
     return(NULL)
   }
-  species <- terra$rast(lapply(files[available], read_species_raster, within = within))
+  species <- terra$rast(
+    lapply(files[available], read_species_raster, within = within, layer = layer)
+  )
   # Zero means the species does not occur, so it is never shown
   species <- terra$ifel(species >= threshold & species > 0, species, NA)
   mean_probability <- terra$app(species, fun = "mean", na.rm = TRUE)
@@ -146,6 +170,43 @@ sum_species <- function(files, in_group) {
   list(sums = sums, means = means)
 }
 
+# AUC of the ensemble model, which the maps are made from, in the species' RDS file
+read_auc <- function(file) {
+  key <- sub("^(prediction_[0-9]+_).*", "\\1", basename(file))
+  models <- list.files(dirname(file), paste0("^", key, ".*[.]RDS$"), full.names = TRUE)
+  if (!length(models)) {
+    return(NA_real_)
+  }
+  # An incomplete file leaves the accuracy unknown; prepare_sdm_summary.R lists those species
+  for (model in tryCatch(readRDS(models[[1]]), error = function(e) NULL)) {
+    performance <- model$performance
+    if ("meanw" %in% performance$model) {
+      return(performance$AUC_mean[performance$model == "meanw"][[1]])
+    }
+  }
+  NA_real_
+}
+
+# DOI of the GBIF download with the species records, named in the species' report
+read_gbif_doi <- function(file) {
+  report <- file.path(dirname(file), "scotland_ODMAP_report.docx")
+  if (!file.exists(report)) {
+    return(NA_character_)
+  }
+  text <- tryCatch(
+    {
+      document <- unz(report, "word/document.xml", encoding = "UTF-8")
+      on.exit(close(document))
+      paste(readLines(document, warn = FALSE), collapse = "")
+    },
+    # A report that cannot be read only costs the link
+    error = function(e) "", warning = function(w) ""
+  )
+  text <- gsub("<[^>]+>", "", text)
+  doi <- regmatches(text, regexpr("10[.][0-9]+/dl[.][a-z0-9]+", text))
+  if (length(doi)) doi else NA_character_
+}
+
 #' Prepare the group maps and the species index the app reads
 #'
 #' Writes `sdms_summary/hotspots.tif` (one layer per group: mean probability of its species,
@@ -176,6 +237,8 @@ prepare_sdm_summary <- function(ces_path, species_list, aggregate_by = 2L, cores
   failed <- vapply(parts, function(part) !is.list(part), logical(1))
   if (any(failed)) stop(as.character(parts[failed][[1]]), call. = FALSE)
 
+  index$auc <- unlist(mclapply(files, read_auc, mc.cores = cores, mc.preschedule = FALSE))
+  index$gbif_doi <- vapply(files, read_gbif_doi, "", USE.NAMES = FALSE)
   index$mean_prob <- NA_real_
   for (i in seq_along(batches)) index$mean_prob[batches[[i]]] <- parts[[i]]$means
   sums <- Reduce(`+`, lapply(parts, `[[`, "sums"))
