@@ -24,6 +24,18 @@ species_groups <- c(
   "Insects" = "insects"
 )
 
+# GBIF keys of species modelled under a former name, and the key of the name in the species list.
+# Dactylorhiza purpurella (2810246) is left out on purpose: GBIF treats it as part of
+# D. majalis, but it may not be the plant meant in the list. See issue #210.
+renamed_species <- c(
+  "6364299" = 5927687L, # Cerastium cerastoides, now Dichodon cerastoides
+  "8397404" = 7598487L, # Dichodontium palustre, now Diobelonella palustris
+  "2674289" = 8340142L, # Racomitrium aciculare, now Codriophorus acicularis
+  "2674329" = 9619541L, # Racomitrium fasciculare, now Dilutineuron fasciculare
+  "2676867" = 7459211L, # Bryum pseudotriquetrum, now Ptychostomum pseudotriquetrum
+  "4280844" = 2669035L # Sphagnum auriculatum, now Sphagnum denticulatum
+)
+
 summary_dir <- function(ces_path) file.path(ces_path, "sdms_summary")
 species_index_file <- function(ces_path) file.path(summary_dir(ces_path), "species.csv")
 hotspots_file <- function(ces_path) file.path(summary_dir(ces_path), "hotspots.tif")
@@ -31,7 +43,8 @@ hotspots_file <- function(ces_path) file.path(summary_dir(ces_path), "hotspots.t
 #' Find the SDM rasters and the GBIF species key of each
 #'
 #' Finds rasters both directly in `sdms/` and in species folders. Other files (reports, RDS
-#' models, the "._*" files macOS adds when copying) are ignored.
+#' models, the "._*" files macOS adds when copying) are ignored. Species modelled under a
+#' former name get the key of the current name, unless that has a raster of its own.
 #' @return A data frame with `speciesKey` (integer) and `file` (relative to `ces_path`).
 #' @export
 list_sdm_files <- function(ces_path) {
@@ -39,10 +52,11 @@ list_sdm_files <- function(ces_path) {
     file.path(ces_path, "sdms"),
     pattern = "^prediction_[0-9]+_.*[.]tif$", recursive = TRUE
   )
-  data.frame(
-    speciesKey = as.integer(sub("^prediction_([0-9]+)_.*", "\\1", basename(files))),
-    file = file.path("sdms", files)
-  )
+  keys <- as.integer(sub("^prediction_([0-9]+)_.*", "\\1", basename(files)))
+  current <- unname(renamed_species[as.character(keys)])
+  renamed <- !is.na(current) & !current %in% keys
+  keys[renamed] <- current[renamed]
+  data.frame(speciesKey = keys, file = file.path("sdms", files))
 }
 
 #' Index of species with an SDM
@@ -137,19 +151,31 @@ mean_species_raster <- function(files, within = NULL, threshold = 0, layer = "co
   if (has_values) mean_probability else NULL
 }
 
+#' Common name of each species, or its scientific name if it has none
+#' @export
+species_name <- function(species) {
+  ifelse(
+    is.na(species$common_name) | !nzchar(species$common_name),
+    species$sci_name, species$common_name
+  )
+}
+
+#' Label of each species: "common name (scientific name)", or only the scientific name
+#' @export
+species_label <- function(species) {
+  name <- species_name(species)
+  ifelse(name == species$sci_name, name, paste0(name, " (", species$sci_name, ")"))
+}
+
 #' Species of a group that have an SDM, as choices for a select input
-#' @return A character vector of species keys, named "common name (scientific name)".
+#' @return A character vector of species keys, named by [species_label()].
 #' @export
 species_choices <- function(species_list, index, group) {
   listed <- species_list[
     species_list[[group]] %in% TRUE & species_list$speciesKey %in% index$speciesKey,
   ]
-  labels <- ifelse(
-    is.na(listed$common_name) | !nzchar(listed$common_name),
-    listed$sci_name, paste0(listed$common_name, " (", listed$sci_name, ")")
-  )
   choices <- as.character(listed$speciesKey)
-  names(choices) <- labels
+  names(choices) <- species_label(listed)
   choices
 }
 

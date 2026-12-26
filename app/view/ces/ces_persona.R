@@ -103,7 +103,8 @@ box::use(
       load_sdm_index,
       mean_species_raster,
       species_choices,
-      species_groups
+      species_groups,
+      species_name
     ],
   app / logic / waiter[waiter_text],
   app / view / ces / ces_species_info[species_layers, species_reliability, unrecorded_note],
@@ -832,7 +833,7 @@ ces_persona_server <- function(id, ces_selected, i18n, language_change) {
       req(species_list(), sdm_index())
       selected <- sdm_index()[sdm_index()$speciesKey %in% input$species_selector, ]
       listed <- match(selected$speciesKey, species_list()$speciesKey)
-      selected$name <- species_list()$common_name[listed]
+      selected$name <- species_name(species_list()[listed, ])
       species_reliability(selected, i18n)
     })
     # Shiny does not notice when the sidebar opens, so it would never draw this

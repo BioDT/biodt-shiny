@@ -2,6 +2,7 @@ box::use(
   testthat[test_that, expect_equal, expect_false, expect_match, expect_null],
 )
 box::use(
+  .. / .. / app / logic / ces / sdm_data[species_label, species_name],
   .. / .. / app / view / ces / ces_species_info[reliability_label, species_reliability],
 )
 
@@ -23,4 +24,14 @@ test_that("reliability lists each species, with a link only where the source is 
   expect_match(html, "https://doi.org/10.15468/dl.abc", fixed = TRUE)
   expect_false(grepl("doi.org/NA", html, fixed = TRUE))
   expect_null(species_reliability(species[0, ], i18n))
+})
+
+test_that("species without a common name are shown by their scientific name", {
+  species <- data.frame(
+    common_name = c("red deer", NA, ""),
+    sci_name = c("Cervus elaphus", "Diobelonella palustris", "Calathus micropterus")
+  )
+
+  expect_equal(species_name(species), c("red deer", species$sci_name[2:3]))
+  expect_equal(species_label(species), c("red deer (Cervus elaphus)", species$sci_name[2:3]))
 })
